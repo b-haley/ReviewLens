@@ -1,0 +1,22 @@
+code: wb
+enabled: true
+adapter_version: "0.1.0"
+source:
+  mode: synthetic
+  base_urls: {}
+  endpoints: {}
+  allowed_hosts: []
+  selectors: {}
+  field_mapping: {}
+  pagination: {}
+  supported_card_sorts: []
+  supported_review_sorts: []
+network:
+  requests_per_second: 0.5
+  max_concurrent_requests: 1
+  connect_timeout_seconds: 10
+  read_timeout_seconds: 30
+browser:
+  enabled: false
+  headless: true
+  navigation_timeout_seconds: 30

@@ -1,0 +1,5 @@
+unknown_policy: separate
+ambiguous_policy: block
+variable_attributes: [color, size]
+model_attributes: [brand, model_name, manufacturer_code, category]
+category_rules: {}

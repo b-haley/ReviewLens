@@ -1,0 +1,27 @@
+weights:
+  text_similarity: 0.35
+  temporal: 0.25
+  combined: 0.20
+  text_form: 0.10
+  rating: 0.05
+  author: 0.05
+  media: 0.00
+review_weights:
+  cluster: 0.45
+  temporal: 0.20
+  combined: 0.25
+  author: 0.10
+thresholds:
+  exact_duplicate_ratio: {low: 0.05, high: 0.35}
+  near_duplicate_ratio: {low: 0.10, high: 0.45}
+  semantic_cluster_ratio: {low: 0.15, high: 0.50}
+  short_review_ratio: {low: 0.30, high: 0.80}
+  five_star_ratio: {low: 0.85, high: 1.00}
+  burst_strength: {low: 3.5, high: 10.0}
+  burst_ratio: {low: 0.15, high: 0.60}
+  duplicate_burst_ratio: {low: 0.05, high: 0.35}
+min_feature_coverage: 0.50
+min_independent_feature_groups: 2
+min_confidence: 0.20
+target_sample_size: 100
+score_boundaries: [25, 50, 75]

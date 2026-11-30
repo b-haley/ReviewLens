@@ -1,0 +1,13 @@
+host: 127.0.0.1
+port: 5432
+name: reviewlens
+user: reviewlens_app
+migration_user: reviewlens_migrate
+test_port: 5433
+test_name: reviewlens_test
+test_user: reviewlens_test_app
+test_migration_user: reviewlens_test_migrate
+connect_timeout_seconds: 10
+pool_size: 5
+max_overflow: 5
+pool_timeout_seconds: 30

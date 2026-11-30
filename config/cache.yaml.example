@@ -1,0 +1,9 @@
+default_mode: auto
+discovery_ttl_hours: 6
+card_metadata_ttl_hours: 24
+reviews_ttl_hours: 24
+empty_result_ttl_minutes: 15
+allow_stale_on_error: true
+stale_data_requires_warning: true
+analysis_cache_enabled: true
+embedding_cache_enabled: true

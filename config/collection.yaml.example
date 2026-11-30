@@ -1,0 +1,22 @@
+limits:
+  default_cards: 10
+  max_cards: 100
+  default_reviews: 200
+  max_reviews: 5000
+  default_min_reviews: 30
+concurrency:
+  max_marketplaces: 2
+  max_cards_per_marketplace: 2
+pagination:
+  max_pages_per_scope: 100
+  incremental_overlap_pages: 2
+sorting:
+  default_card_sort: relevance
+  default_review_sort: newest
+timeouts:
+  connect_seconds: 10
+  read_seconds: 30
+retry:
+  max_attempts: 3
+  base_delay_seconds: 2
+  max_delay_seconds: 30

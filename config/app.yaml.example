@@ -1,0 +1,5 @@
+app_version: "0.1.0"
+algorithm_version: "0.1.0"
+normalization_version: "0.1.0"
+grouping_version: "0.1.0"
+var_dir: var

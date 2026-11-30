@@ -1,0 +1,13 @@
+default_profile: standard
+timezone: Europe/Moscow
+short_text_max_tokens: 5
+min_temporal_days: 14
+zero_mad_min_absolute_deviation: 5
+near_duplicates:
+  simhash_bits: 64
+  max_hamming_distance: 3
+  minhash_permutations: 128
+  jaccard_threshold: 0.80
+  character_ngram: 3
+  min_informative_tokens: 5
+  min_cluster_size: 2

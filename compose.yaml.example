@@ -1,0 +1,46 @@
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    environment:
+      POSTGRES_DB: ${REVIEWLENS_DATABASE__NAME:-reviewlens}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${REVIEWLENS_DB_ADMIN_PASSWORD:-}
+      RL_APP_USER: ${REVIEWLENS_DATABASE__USER:-reviewlens_app}
+      RL_APP_PASSWORD: ${REVIEWLENS_DB_PASSWORD:-}
+      RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__MIGRATION_USER:-reviewlens_migrate}
+      RL_MIGRATION_PASSWORD: ${REVIEWLENS_DB_MIGRATION_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+  postgres-test:
+    profiles: [test]
+    image: pgvector/pgvector:0.8.7-pg16-bookworm
+    environment:
+      POSTGRES_DB: ${REVIEWLENS_DATABASE__TEST_NAME:-reviewlens_test}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${REVIEWLENS_TEST_DB_ADMIN_PASSWORD:-}
+      RL_APP_USER: ${REVIEWLENS_DATABASE__TEST_USER:-reviewlens_test_app}
+      RL_APP_PASSWORD: ${REVIEWLENS_TEST_DB_PASSWORD:-}
+      RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__TEST_MIGRATION_USER:-reviewlens_test_migrate}
+      RL_MIGRATION_PASSWORD: ${REVIEWLENS_TEST_DB_MIGRATION_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-5433}:5432"
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+      - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+volumes:
+  postgres_data:
+  postgres_test_data:

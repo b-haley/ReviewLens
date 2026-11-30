@@ -1,0 +1,18 @@
+# Stage 7: set a pinned revision before enabling semantic analysis.
+enabled: false
+model:
+  name: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
+  revision: REQUIRED_PINNED_REVISION
+  dimensions: 384
+  device: cpu
+  normalize_embeddings: true
+  batch_size: 32
+  trust_remote_code: false
+clustering:
+  method: agglomerative
+  linkage: complete
+  similarity_threshold: 0.88
+  min_cluster_size: 3
+limits:
+  max_reviews: 1000
+  min_informative_tokens: 5

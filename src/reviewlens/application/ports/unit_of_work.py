@@ -1,0 +1,19 @@
+from typing import Protocol, Self
+
+from reviewlens.application.ports.repositories import (
+    CardRepository,
+    ReviewRepository,
+    VariantRepository,
+)
+
+
+class UnitOfWork(Protocol):
+    @property
+    def cards(self) -> CardRepository: ...
+    @property
+    def variants(self) -> VariantRepository: ...
+    @property
+    def reviews(self) -> ReviewRepository: ...
+    async def __aenter__(self) -> Self: ...
+    async def __aexit__(self, exc_type: object, exc: object, traceback: object) -> None: ...
+    async def commit(self) -> None: ...
