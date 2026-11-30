@@ -27,9 +27,13 @@ def partition_models(
         brand = (variant.brand or "").strip().casefold()
         model = (variant.model_name or "").strip().casefold()
         code = (variant.manufacturer_code or "").strip().casefold()
-        if not brand or not model:
-            continue
-        key = (brand, model, code)
+        if card.identity.external_card_id.startswith("live:sku:") and variant.external_product_id:
+            # Strict SKU grouping: no inference that different SKUs share one model.
+            key = (brand or "неизвестный бренд", f"Артикул {variant.external_product_id}", variant.external_product_id)
+        else:
+            if not brand or not model:
+                continue
+            key = (brand, model, code)
         membership[variant.id] = key
         groups.setdefault(key, []).append(variant.id)
     assigned: dict[tuple[str, str, str], list[ReviewRevision]] = {k: [] for k in groups}

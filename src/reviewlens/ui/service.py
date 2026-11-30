@@ -28,6 +28,8 @@ class AnalysisRequest:
     card_limit: int
     review_limit: int
     showcase: bool = False
+    live: bool = False
+    source_mode: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +39,14 @@ class CardView:
     variants: int
     exhausted: bool
     result: CardScore
+    source: str = "synthetic"
+    stop_reason: str | None = None
+    source_pool: int | None = None
+    source_total: int | None = None
+    unattributed: int = 0
+    other_sku: int = 0
+    collected_at: str | None = None
+    captcha_presentations: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +54,9 @@ class DesktopResult:
     marketplace: Marketplace
     algorithm_version: str
     cards: tuple[CardView, ...]
+    source: str = "synthetic"
+    warning: str = ""
+    partial: bool = False
 
 
 def _ignore_progress(message: str) -> None:
@@ -52,9 +65,12 @@ def _ignore_progress(message: str) -> None:
 
 async def analyze_request(
     root: Path, request: AnalysisRequest, progress: Callable[[str], None] = _ignore_progress,
-    *, settings: Settings | None = None,
+    *, settings: Settings | None = None, challenge_budget: list[int] | None = None,
 ) -> DesktopResult:
     settings = settings if settings is not None else load_settings(root)
+    if request.live:
+        from reviewlens.marketplaces.live.service import analyze_live
+        return await analyze_live(root, request, settings, progress, challenge_budget)
     limits = settings.collection.limits
     if not request.value.strip():
         raise ValueError("Укажите запрос или URL")
@@ -121,3 +137,5 @@ async def analyze_request(
                                   ozon_batch.exhausted, result))
     progress("Завершение анализа…")
     return DesktopResult(request.marketplace, settings.app.algorithm_version, tuple(cards))
+
+# ReviewLens stage 10.1 patch applied

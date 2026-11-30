@@ -10,7 +10,7 @@ NOTICE = "Score отражает выраженность паттернов, а
 
 
 def build_report(task: Task) -> dict[str, Any]:
-    if task.run.status != RunStatus.COMPLETED or task.result is None:
+    if task.run.status not in (RunStatus.COMPLETED, RunStatus.PARTIAL) or task.result is None:
         raise ValueError("Only completed tasks can be exported")
     run = task.run
     request = task.request
@@ -18,7 +18,9 @@ def build_report(task: Task) -> dict[str, Any]:
     semantic = task.settings.semantic
     return {
         "schema_version": 1,
-        "source": "synthetic",
+        "source": result.source,
+        "partial": result.partial,
+        "warning": result.warning,
         "notice": NOTICE,
         "run": {
             "job_id": str(run.job_id), "run_id": str(run.id),
@@ -30,7 +32,7 @@ def build_report(task: Task) -> dict[str, Any]:
         },
         "parameters": {
             "marketplace": request.marketplace.value,
-            "input_type": "product_url" if request.by_url else "query",
+            "input_type": "product_url" if request.by_url else ("article" if request.live and request.value.isdecimal() else "query"),
             "card_limit": request.card_limit, "review_limit": request.review_limit,
             "showcase": request.showcase, "semantic_enabled": semantic.enabled,
             "model_name": semantic.model.name if semantic.enabled else None,

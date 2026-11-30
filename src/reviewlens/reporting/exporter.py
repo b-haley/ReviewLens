@@ -36,6 +36,11 @@ def _rows(report: dict[str, Any]):
             **metadata, "card_id": result["external_card_id"], "title": card["title"],
             "card_reviews": card["reviews"], "variants": card["variants"],
             "exhausted": card["exhausted"], "unknown_reviews": result["unknown_reviews"],
+            "transport": card.get("source"), "stop_reason": card.get("stop_reason"),
+            "source_pool": card.get("source_pool"), "source_total": card.get("source_total"),
+            "unattributed": card.get("unattributed"), "other_sku": card.get("other_sku"),
+            "collected_at": card.get("collected_at"), "captcha_presentations": card.get("captcha_presentations"),
+            "partial": report.get("partial"),
             "card_score": result["score"],
         }
         for group in result["groups"] or [None]:
@@ -45,6 +50,8 @@ def _rows(report: dict[str, Any]):
 def _write_csv(path: Path, report: dict[str, Any]) -> None:
     fields = [*report["run"], *report["parameters"], "source", "card_id", "title",
               "card_reviews", "variants", "exhausted", "unknown_reviews", "card_score",
+              "transport", "stop_reason", "source_pool", "source_total", "unattributed",
+              "other_sku", "collected_at", "captcha_presentations", "partial",
               "model", "sample_size", "score", "confidence", "coverage", "observed_weight",
               "reason", "families", "features"]
     with path.open("w", encoding="utf-8-sig", newline="") as stream:
@@ -61,7 +68,8 @@ def _html_value(value: Any) -> str:
 
 
 def _html(report: dict[str, Any]) -> str:
-    metadata = {**report["run"], **report["parameters"]}
+    metadata = {**report["run"], **report["parameters"], "source": report["source"],
+                "partial": report.get("partial"), "warning": report.get("warning")}
     info = "".join(f"<dt>{escape(key)}</dt><dd>{_html_value(value)}</dd>"
                    for key, value in metadata.items())
     cards = []
@@ -90,6 +98,8 @@ def _html(report: dict[str, Any]) -> str:
             f"Варианты: {card['variants']} · Не определены: {result['unknown_reviews']} · "
             f"Score карточки: {_html_value(result['score'])} · "
             f"Пул исчерпан: {_html_value(card['exhausted'])}</p>"
+            f"<p>Транспорт: {_html_value(card.get('source'))}; причина: {_html_value(card.get('stop_reason'))}; "
+            f"другие SKU: {_html_value(card.get('other_sku'))}; без SKU: {_html_value(card.get('unattributed'))}</p>"
             + ("".join(groups) or "<p>Нет определённых моделей.</p>") + "</section>"
         )
     body = "".join(cards) or "<p>Карточки не найдены.</p>"
@@ -101,7 +111,8 @@ def _html(report: dict[str, Any]) -> str:
         'section{border-top:1px solid #ccc;padding:1rem 0}table{border-collapse:collapse;width:100%}'
         'td,th{border:1px solid #ccc;padding:.4rem;text-align:left;overflow-wrap:anywhere}'
         'dt{font-weight:bold}dd{margin:0 0 .4rem;overflow-wrap:anywhere}'
-        '</style></head><body><h1>ReviewLens — отчёт</h1><p><strong>СИНТЕТИЧЕСКИЕ ДАННЫЕ</strong></p>'
+        '</style></head><body><h1>ReviewLens — отчёт</h1>'
+        f'<p><strong>{"СИНТЕТИЧЕСКИЕ ДАННЫЕ" if report["source"] == "synthetic" else "РЕАЛЬНЫЕ ДАННЫЕ — охват не гарантирован"}</strong></p>'
         f'<p>{escape(report["notice"])}</p><p>Confidence — достаточность данных (0–1).</p>'
         f'<details><summary>Параметры запуска</summary><dl>{info}</dl></details>{body}</body></html>'
     )

@@ -27,7 +27,7 @@ class CancellationToken:
             raise Cancelled
 
 
-TERMINAL = frozenset({RunStatus.COMPLETED, RunStatus.CANCELLED, RunStatus.FAILED})
+TERMINAL = frozenset({RunStatus.COMPLETED, RunStatus.PARTIAL, RunStatus.CANCELLED, RunStatus.FAILED})
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +109,7 @@ class TaskQueue:
             status = RunStatus.CANCELLED
             result, error = None, ""
         elif result is not None and not error:
-            status = RunStatus.COMPLETED
+            status = RunStatus.PARTIAL if result.partial else RunStatus.COMPLETED
         else:
             status = RunStatus.FAILED
             result, error = None, error or "MissingResult"
