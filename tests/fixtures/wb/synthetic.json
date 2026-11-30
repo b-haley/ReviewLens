@@ -1,0 +1,18 @@
+{
+  "products": [
+    {"nm_id": 910001, "imt_id": 810001, "title": "Demo headphones A black", "model_name": "A", "color": "black", "brand": "Demo"},
+    {"nm_id": 910002, "imt_id": 810001, "title": "Demo headphones A white", "model_name": "A", "color": "white", "brand": "Demo"},
+    {"nm_id": 910003, "imt_id": 810001, "title": "Demo headphones B black", "model_name": "B", "color": "black", "brand": "Demo"},
+    {"nm_id": 910004, "imt_id": 810002, "title": "Demo headphones C", "model_name": "C", "brand": "Demo"}
+  ],
+  "pools": [
+    {"imt_id": 810001, "pages": [
+      [{"id": "r1", "nm_id": 910001, "rating": 5, "text": "  Great   sound!  ", "published_at": "2026-01-04T12:00:00Z", "photo_count": 0},
+       {"id": "r2", "nm_id": 910002, "rating": 4, "text": "Good sound", "published_at": "2026-01-03T12:00:00Z"}],
+      [{"id": "r2", "nm_id": 910002, "rating": 4, "text": "Good sound", "published_at": "2026-01-03T12:00:00Z"},
+       {"id": "r3", "nm_id": 910003, "rating": 2, "text": "Different model", "published_at": "2026-01-02T12:00:00Z"},
+       {"id": "r4", "rating": 5, "text": null, "published_at": "2026-01-01T12:00:00Z"}]
+    ]},
+    {"imt_id": 810002, "pages": []}
+  ]
+}

@@ -1,8 +1,8 @@
-# Stage 7: set a pinned revision before enabling semantic analysis.
+# Stage 8: enable only after explicitly preparing the pinned model.
 enabled: false
 model:
   name: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2
-  revision: REQUIRED_PINNED_REVISION
+  revision: e8f8c211226b894fcb81acc59f3b34ba3efd5f42
   dimensions: 384
   device: cpu
   normalize_embeddings: true

@@ -1,0 +1,18 @@
+{
+  "products": [
+    {"sku": 930001, "linked_pool_id": 830001, "title": "Demo speakers A black", "model_name": "A", "color": "black", "brand": "Demo"},
+    {"sku": 930002, "linked_pool_id": 830001, "title": "Demo speakers A white", "model_name": "A", "color": "white", "brand": "Demo"},
+    {"sku": 930003, "linked_pool_id": 830001, "title": "Demo speakers B black", "model_name": "B", "color": "black", "brand": "Demo"},
+    {"sku": 930004, "linked_pool_id": 830002, "title": "Demo speakers C", "model_name": "C", "brand": "Demo"}
+  ],
+  "pools": [
+    {"linked_pool_id": 830001, "pages": [
+      [{"id": "r1", "sku": 930001, "rating": 5, "text": "  Great   audio!  ", "published_at": "2026-01-04T12:00:00Z", "photo_count": 0},
+       {"id": "r2", "sku": 930002, "rating": 4, "text": "Good audio", "published_at": "2026-01-03T12:00:00Z"}],
+      [{"id": "r2", "sku": 930002, "rating": 4, "text": "Good audio", "published_at": "2026-01-03T12:00:00Z"},
+       {"id": "r3", "sku": 930003, "rating": 2, "text": "Different model", "published_at": "2026-01-02T12:00:00Z"},
+       {"id": "r4", "rating": 5, "text": null, "published_at": "2026-01-01T12:00:00Z"}]
+    ]},
+    {"linked_pool_id": 830002, "pages": []}
+  ]
+}

@@ -354,11 +354,11 @@ class Secrets(BaseSettings):
 '@
 $files['config/database.yaml.example'] = @'
 host: 127.0.0.1
-port: 5432
+port: 15432
 name: reviewlens
 user: reviewlens_app
 migration_user: reviewlens_migrate
-test_port: 5433
+test_port: 15433
 test_name: reviewlens_test
 test_user: reviewlens_test_app
 test_migration_user: reviewlens_test_migrate
@@ -369,11 +369,11 @@ pool_timeout_seconds: 30
 '@
 $files['config/database.yaml'] = @'
 host: 127.0.0.1
-port: 5432
+port: 15432
 name: reviewlens
 user: reviewlens_app
 migration_user: reviewlens_migrate
-test_port: 5433
+test_port: 15433
 test_name: reviewlens_test
 test_user: reviewlens_test_app
 test_migration_user: reviewlens_test_migrate
@@ -410,7 +410,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__MIGRATION_USER:-reviewlens_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-5432}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-15432}:15432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -432,7 +432,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__TEST_MIGRATION_USER:-reviewlens_test_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_TEST_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-5433}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-15433}:15432"
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -458,7 +458,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__MIGRATION_USER:-reviewlens_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-5432}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-15432}:15432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -480,7 +480,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__TEST_MIGRATION_USER:-reviewlens_test_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_TEST_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-5433}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-15433}:15432"
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -2072,7 +2072,8 @@ function Get-TextHash([string]$Text) {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         return ([BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes((Normalize-Text $Text))))).Replace('-', '').ToLowerInvariant()
-    } finally { $sha.Dispose() }
+    }
+    finally { $sha.Dispose() }
 }
 function Assert-SafePath([string]$Relative) {
     $cursor = $Root
@@ -2138,7 +2139,8 @@ pathlib.Path(dst).write_bytes(result.stdout)
             if ($LASTEXITCODE -ne 0) { throw "Ruff import preparation failed: $relative" }
             $files[$relative] = [System.IO.File]::ReadAllText($outputPath)
         }
-    } finally {
+    }
+    finally {
         Pop-Location
         Remove-Item -LiteralPath $temp -Recurse -Force
     }
@@ -2168,14 +2170,16 @@ foreach ($relative in $files.Keys) {
                 if ($relative -eq 'src/reviewlens/cli/app.py' -and $AcceptCliReplacement) {
                     $backupCli = $true
                     Write-Host 'Explicit CLI replacement requested; original will be backed up.' -ForegroundColor Yellow
-                } else {
+                }
+                else {
                     $conflicts += $relative
                     continue
                 }
             }
         }
         $before[$relative] = $hash
-    } else {
+    }
+    else {
         $before[$relative] = $null
     }
     $plan[$relative] = Normalize-Text $files[$relative]
@@ -2214,7 +2218,8 @@ foreach ($relative in $plan.Keys) {
         $stream.Position = 0
         $stream.SetLength(0)
         $stream.Write($bytes, 0, $bytes.Length)
-    } finally { $stream.Dispose() }
+    }
+    finally { $stream.Dispose() }
     Write-Host "WRITTEN $relative"
 }
 Write-Host "STAGE 2 FILES READY: $Root ($($plan.Count) written)" -ForegroundColor Green
@@ -2233,4 +2238,5 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Ruff check failed. Files remain for inspection.' }
     Write-Host 'STAGE 2 LOCAL CHECKS OK' -ForegroundColor Green
     Write-Host 'Database verification pending: configure .env, run db preflight, start Docker, explicitly apply migrations, run db smoke.'
-} finally { Pop-Location }
+}
+finally { Pop-Location }

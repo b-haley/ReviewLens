@@ -353,11 +353,11 @@ class Secrets(BaseSettings):
 '@
 $files['config/database.yaml.example'] = @'
 host: 127.0.0.1
-port: 5432
+port: 15432
 name: reviewlens
 user: reviewlens_app
 migration_user: reviewlens_migrate
-test_port: 5433
+test_port: 15433
 test_name: reviewlens_test
 test_user: reviewlens_test_app
 test_migration_user: reviewlens_test_migrate
@@ -368,11 +368,11 @@ pool_timeout_seconds: 30
 '@
 $files['config/database.yaml'] = @'
 host: 127.0.0.1
-port: 5432
+port: 15432
 name: reviewlens
 user: reviewlens_app
 migration_user: reviewlens_migrate
-test_port: 5433
+test_port: 15433
 test_name: reviewlens_test
 test_user: reviewlens_test_app
 test_migration_user: reviewlens_test_migrate
@@ -409,7 +409,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__MIGRATION_USER:-reviewlens_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-5432}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-15432}:15432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -431,7 +431,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__TEST_MIGRATION_USER:-reviewlens_test_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_TEST_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-5433}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-15433}:15432"
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -457,7 +457,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__MIGRATION_USER:-reviewlens_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-5432}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__PORT:-15432}:15432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
@@ -479,7 +479,7 @@ services:
       RL_MIGRATION_USER: ${REVIEWLENS_DATABASE__TEST_MIGRATION_USER:-reviewlens_test_migrate}
       RL_MIGRATION_PASSWORD: ${REVIEWLENS_TEST_DB_MIGRATION_PASSWORD:-}
     ports:
-      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-5433}:5432"
+      - "127.0.0.1:${REVIEWLENS_DATABASE__TEST_PORT:-15433}:15432"
     volumes:
       - postgres_test_data:/var/lib/postgresql/data
       - ./scripts/postgres/init_roles.sql:/docker-entrypoint-initdb.d/01_roles.sql:ro
