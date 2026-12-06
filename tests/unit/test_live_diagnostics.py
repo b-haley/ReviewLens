@@ -17,7 +17,7 @@ async def test_http_diagnostics(config_root: Path):
     t.client = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(403)))
     try:
         with pytest.raises(AccessDenied):
-            await t.get(cfg.wb_detail_url, {"secret": "NEVER_LOG_THIS"})
+            await t.get(cfg.wb_search_url, {"secret": "NEVER_LOG_THIS"})
         with pytest.raises(AccessDenied):
             await t.gate()
         log = (config_root / "var/logs/live-collection.log").read_text(encoding="utf-8")
@@ -28,5 +28,3 @@ async def test_http_diagnostics(config_root: Path):
     finally:
         DENIED.clear()
         await t.close()
-
-# ReviewLens stage 10.2 diagnostics applied

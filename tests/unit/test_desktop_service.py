@@ -15,8 +15,8 @@ def desktop_root(config_root: Path) -> Path:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("market", "query"), [(Marketplace.WB, "headphones"), (Marketplace.OZON, "speakers")])
-async def test_desktop_collects_both_sources(desktop_root: Path, market: Marketplace, query: str) -> None:
+@pytest.mark.parametrize(("market", "query"), [(Marketplace.WB, "headphones")])
+async def test_desktop_collects_wb(desktop_root: Path, market: Marketplace, query: str) -> None:
     result = await analyze_request(desktop_root, AnalysisRequest(market, query, False, 1, 10))
     card, = result.cards
     assert card.reviews == 4
@@ -38,6 +38,6 @@ async def test_desktop_limits_and_url(desktop_root: Path) -> None:
     with pytest.raises(ValueError):
         await analyze_request(desktop_root, AnalysisRequest(Marketplace.WB, "headphones", False, 0, 1))
     result = await analyze_request(desktop_root, AnalysisRequest(
-        Marketplace.OZON, "https://www.ozon.ru/product/demo-speaker-930002/", True, 1, 2,
+        Marketplace.WB, "https://www.wildberries.ru/catalog/910001/detail.aspx", True, 1, 2,
     ))
     assert result.cards[0].reviews == 2

@@ -299,7 +299,6 @@ class Settings(BaseSettings):
     semantic: SemanticConfig
     logging: LoggingConfig
     wb: MarketplaceConfig
-    ozon: MarketplaceConfig
 
     @classmethod
     def settings_customise_sources(
@@ -311,7 +310,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_marketplaces(self) -> Self:
-        if self.wb.code != Marketplace.WB or self.ozon.code != Marketplace.OZON:
+        if self.wb.code != Marketplace.WB:
             raise ValueError("Marketplace configuration mismatch")
         return self
 
@@ -325,6 +324,4 @@ class Secrets(BaseSettings):
     test_db_migration_password: SecretStr | None = None
     test_db_admin_password: SecretStr | None = None
     wb_api_token: SecretStr | None = None
-    ozon_api_token: SecretStr | None = None
-    ozon_client_id: SecretStr | None = None
     author_hmac_secret: SecretStr | None = None

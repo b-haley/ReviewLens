@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $Root = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Root)
 if (-not (Test-Path -LiteralPath (Join-Path $Root 'src/reviewlens/__init__.py') -PathType Leaf)) {
-    throw 'Run init_project.ps1 first and specify the same -Root.'
+    throw 'Run from an existing ReviewLens checkout and specify the correct -Root.'
 }
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -93,7 +93,9 @@ try {
         $env:UV_PYTHON = '3.12'
         $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $Root 'var/browser'
         Invoke-Checked 'uv' @('python','install','3.12')
-        Invoke-Checked 'uv' @('sync','--python','3.12','--group','semantic','--group','ui','--group','dev')
+        $syncArgs = @('sync','--python','3.12','--group','semantic','--group','ui','--group','dev')
+        if (Test-Path -LiteralPath $lock -PathType Leaf) { $syncArgs += '--locked' }
+        Invoke-Checked 'uv' $syncArgs
         $python = Join-Path $Root '.venv/Scripts/python.exe'
         if ($InstallBrowser) { Invoke-Checked $python @('-m','playwright','install','chromium') }
         Invoke-Checked $python @('-c','import sys, sqlalchemy, psycopg, pgvector, pydantic, httpx, playwright, bs4, typer, numpy, pandas, scipy, datasketch, sklearn, sentence_transformers, torch, PySide6, matplotlib, jinja2, pytest, respx; assert sys.version_info[:2] == (3, 12); assert torch.version.cuda is None and torch.version.hip is None, "Expected CPU PyTorch"; print("DEPENDENCIES OK; Python", sys.version.split()[0], "; torch", torch.__version__)')

@@ -13,12 +13,10 @@ from reviewlens.cache.keys import build_coverage_key
 from reviewlens.cache.policy import Coverage
 from reviewlens.domain.entities.card import Card
 from reviewlens.domain.entities.variant import Variant
-from reviewlens.domain.enums import IdentityKind, Marketplace
+from reviewlens.domain.enums import IdentityKind
 from reviewlens.domain.value_objects import CardIdentity, ReviewIdentity
 from reviewlens.marketplaces.live.contracts import Batch, Product, product_path
-from reviewlens.marketplaces.ozon.schemas import OzonReview
 from reviewlens.marketplaces.wb.schemas import WbReview
-from reviewlens.normalization.ozon_reviews import normalize_review as normalize_ozon
 from reviewlens.normalization.wb_reviews import normalize_review as normalize_wb
 from reviewlens.storage.database import create_database_engine
 from reviewlens.storage.locks import lock_scope
@@ -30,7 +28,7 @@ from reviewlens.storage.unit_of_work import SqlUnitOfWork
 def entities(product: Product):
     # Scope is deliberately a single SKU until shared-pool membership is independently verified.
     market = product.marketplace
-    host = "https://www.wildberries.ru" if market == Marketplace.WB else "https://www.ozon.ru"
+    host = "https://www.wildberries.ru"
     card = Card(CardIdentity(market, f"live:sku:{product.sku}"), product.title,
                 host + product_path(market, product.sku), identity_kind=IdentityKind.PROVISIONAL,
                 brand=product.brand)
@@ -45,10 +43,7 @@ def normalized(batch: Batch, card, variants, version: str):
         if raw.sku != batch.product.sku:
             raise ValueError("Unverified review SKU")
         payload = raw.model_dump(exclude={"sku"})
-        if batch.product.marketplace == Marketplace.WB:
-            review, revision = normalize_wb(WbReview(nm_id=raw.sku, **payload), card, variants, version)
-        else:
-            review, revision = normalize_ozon(OzonReview(sku=raw.sku, **payload), card, variants, version)
+        review, revision = normalize_wb(WbReview(nm_id=raw.sku, **payload), card, variants, version)
         review = replace(review, identity=ReviewIdentity(batch.product.marketplace, raw.id))
         items.append((review, revision))
     return tuple(items)

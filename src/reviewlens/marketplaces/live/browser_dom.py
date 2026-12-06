@@ -3,6 +3,7 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 from reviewlens.marketplaces.live.contracts import positive, wb_feedback_path
+from reviewlens.marketplaces.live.observations import product_metadata
 
 
 async def wb_detail_dom(page, sku: int, hint: str | None = None) -> dict | None:
@@ -22,7 +23,10 @@ async def wb_detail_dom(page, sku: int, hint: str | None = None) -> dict | None:
         return None
     # A user-supplied path is only a navigation hint, not proof of pool membership.
     pool = int(parse_qs(urlsplit(path).query)["imtId"][0]) if path else None
-    return {"products": [{"id": sku, "root": pool, "name": title, "feedback_path": path}]}
+    info = product_metadata(await page.content(), sku)
+    return {"products": [{"id": sku, "root": pool, "name": title, "feedback_path": path,
+                          "imageUrl": info.get('image_url'), "display_price": info.get('price'),
+                          "display_variant": info.get('variant')}]}
 
 
 def schema_reviews(documents: list[str], sku: int) -> dict | None:
@@ -62,5 +66,3 @@ async def wb_review_dom(page, sku: int) -> dict | None:
         return None
     documents = await page.locator('script[type="application/ld+json"]').all_text_contents()
     return schema_reviews(documents, sku)
-
-# ReviewLens stage 10.1 patch applied

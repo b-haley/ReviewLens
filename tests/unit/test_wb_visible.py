@@ -65,7 +65,7 @@ async def test_visible_fallback_only_after_success(config_root, monkeypatch, sta
         return doc
 
     page.goto = AsyncMock(side_effect=goto)
-    context = Mock(new_page=AsyncMock(return_value=page))
+    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock())
     browser = Mock(new_context=AsyncMock(return_value=context), close=AsyncMock())
     manager = AsyncMock()
     manager.__aenter__.return_value = Mock(chromium=Mock(launch=AsyncMock(return_value=browser)))
@@ -85,5 +85,3 @@ async def test_visible_fallback_only_after_success(config_root, monkeypatch, sta
     finally:
         DENIED.pop(Marketplace.WB, None)
         await t.close()
-
-# ReviewLens 10.6: visible WB review observations

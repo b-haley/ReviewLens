@@ -1,11 +1,13 @@
 """Offline regression tests for HTTP 498 and passive page diagnostics."""
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import httpx
 import pytest
 
 from reviewlens.domain.enums import Marketplace
+from reviewlens.marketplaces.live import transport as live_transport
 from reviewlens.marketplaces.live.contracts import AccessDenied, RateLimited
 from reviewlens.marketplaces.live.transport import (
     COOLDOWN,
@@ -16,25 +18,47 @@ from reviewlens.marketplaces.live.transport import (
 
 
 @pytest.mark.asyncio
-async def test_http_498_is_not_retried(config_root: Path):
+@pytest.mark.parametrize(("retry_header", "pause"), [(None, 60), ("90", 90)])
+async def test_http_498_stops_current_task_and_next_waits(config_root: Path, monkeypatch, retry_header, pause):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(live_transport, "time", SimpleNamespace(monotonic=lambda: clock.now))
     cfg = LiveConfig.load(config_root)
     t = Transport(cfg, Marketplace.WB, lambda _: None, root=config_root)
     calls = []
 
     def reject(request):
-        calls.append(request.url)
-        return httpx.Response(498)
+        calls.append(clock.now)
+        return httpx.Response(498, headers={"Retry-After": retry_header} if retry_header else {})
+
+    def succeed(request):
+        calls.append(clock.now)
+        return httpx.Response(200, json={"result": "ok"})
+
+    async def wait(seconds, *, message):
+        assert seconds == pause
+        assert "HTTP 498" in message
+        assert calls == [1000.0]
+        clock.now += seconds
 
     await t.client.aclose()
     t.client = httpx.AsyncClient(transport=httpx.MockTransport(reject))
+    next_task = Transport(cfg, Marketplace.WB, lambda _: None, root=config_root)
+    await next_task.client.aclose()
+    next_task.client = httpx.AsyncClient(transport=httpx.MockTransport(succeed))
+    monkeypatch.setattr(next_task, "wait", wait)
     try:
         with pytest.raises(AccessDenied, match="498"):
-            await t.get(cfg.wb_detail_url)
-        assert len(calls) == 1
-        assert Marketplace.WB in DENIED
+            await t.get(cfg.wb_search_url)
+        assert calls == [1000.0]
+        assert DENIED[Marketplace.WB].retry_at == 1000.0 + pause
+        assert await next_task.get(cfg.wb_search_url) == {"result": "ok"}
+        with pytest.raises(AccessDenied, match="498"):
+            await t.get(cfg.wb_search_url)
+        assert calls == [1000.0, 1000.0 + pause]
     finally:
         DENIED.pop(Marketplace.WB, None)
         await t.close()
+        await next_task.close()
 
 
 @pytest.mark.asyncio
@@ -70,8 +94,8 @@ async def test_browser_498_closes_after_diagnostics(config_root: Path, monkeypat
     t = Transport(cfg, Marketplace.WB, lambda _: None, root=config_root)
     url = "https://www.wildberries.ru/catalog/42/feedbacks?imtId=43"
     page = Mock(url=url)
-    page.goto = AsyncMock(return_value=Mock(status=498, url=url))
-    context = Mock(new_page=AsyncMock(return_value=page))
+    page.goto = AsyncMock(return_value=Mock(status=498, url=url, headers={}))
+    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock())
     browser = Mock(new_context=AsyncMock(return_value=context), close=AsyncMock())
     manager = AsyncMock()
     manager.__aenter__.return_value = Mock(chromium=Mock(launch=AsyncMock(return_value=browser)))
@@ -128,7 +152,7 @@ async def test_site_initiated_document_navigation(config_root: Path, monkeypatch
         return first
 
     page.goto = AsyncMock(side_effect=goto)
-    context = Mock(new_page=AsyncMock(return_value=page))
+    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock())
     browser = Mock(new_context=AsyncMock(return_value=context), close=AsyncMock())
     manager = AsyncMock()
     manager.__aenter__.return_value = Mock(chromium=Mock(launch=AsyncMock(return_value=browser)))
@@ -161,5 +185,3 @@ async def test_site_initiated_document_navigation(config_root: Path, monkeypatch
         DENIED.pop(Marketplace.WB, None)
         COOLDOWN.pop(Marketplace.WB, None)
         await t.close()
-
-# ReviewLens 10.5 regression scenarios

@@ -1,12 +1,20 @@
 """Build a report from a completed, captured desktop attempt."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from typing import Any
 
 from reviewlens.domain.enums import RunStatus
 from reviewlens.orchestration.scheduler import Task
 
 NOTICE = "Score отражает выраженность паттернов, а не вероятность накрутки."
+
+
+def _public_card(card):
+    # Evidence is session-only and can contain original review text; do not export it implicitly.
+    data = asdict(replace(card, review_evidence=None, review_model_decisions=None))
+    data.pop('review_evidence', None)
+    data.pop('review_model_decisions', None)
+    return data
 
 
 def build_report(task: Task) -> dict[str, Any]:
@@ -33,10 +41,16 @@ def build_report(task: Task) -> dict[str, Any]:
         "parameters": {
             "marketplace": request.marketplace.value,
             "input_type": "product_url" if request.by_url else ("article" if request.live and request.value.isdecimal() else "query"),
-            "card_limit": request.card_limit, "review_limit": request.review_limit,
+            "card_limit": request.card_limit, "review_limit": None if request.all_reviews else request.review_limit,
+            "all_reviews": request.all_reviews,
             "showcase": request.showcase, "semantic_enabled": semantic.enabled,
             "model_name": semantic.model.name if semantic.enabled else None,
             "model_revision": semantic.model.revision if semantic.enabled else None,
         },
-        "cards": [asdict(card) for card in result.cards],
+        "timing": {
+            "elapsed_seconds": result.elapsed_seconds,
+            "collection_seconds": result.collection_seconds,
+            "analysis_seconds": result.analysis_seconds,
+        },
+        "cards": [_public_card(card) for card in result.cards],
     }

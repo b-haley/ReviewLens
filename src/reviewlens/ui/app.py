@@ -4,66 +4,85 @@ import argparse
 import asyncio
 import sys
 from pathlib import Path
+from threading import Event
 from uuid import UUID
 
 import yaml
-from PySide6.QtCore import QThread, Signal, Slot
+from PySide6.QtCore import Qt, QThread, QTimer, Signal, Slot
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QApplication,
+    QBoxLayout,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
     QMainWindow,
     QMessageBox,
-    QPlainTextEdit,
     QProgressBar,
     QPushButton,
+    QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
-    QTableWidget,
-    QTableWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
+from reviewlens.analysis.absa import AbsaRuntime
 from reviewlens.config.loader import load_settings
-from reviewlens.domain.enums import Marketplace, RunStatus
+from reviewlens.domain.enums import CacheMode, Marketplace, RunStatus
 from reviewlens.domain.exceptions import ConfigurationError
 from reviewlens.marketplaces.live.contracts import LiveError, Product, parse_input
 from reviewlens.marketplaces.live.service import discover_live
+from reviewlens.orchestration.async_cancel import run_cancellable
 from reviewlens.orchestration.scheduler import (
     TERMINAL,
     CancellationToken,
+    Cancelled,
     Task,
     TaskQueue,
 )
-from reviewlens.reporting.exporter import export_report
+from reviewlens.presentation import FEATURE_NAMES
+from reviewlens.reporting.named_export import export_named_report
+from reviewlens.ui.controls import ContrastCheckBox, LimitEdit, external_spin_controls
+from reviewlens.ui.presentation import show_full_statistics, show_report_actions
 from reviewlens.ui.service import (
     AnalysisRequest,
     CardView,
     DesktopResult,
     analyze_request,
 )
+from reviewlens.ui.variant_picker import VariantPicker, VariantWorker
+from reviewlens.ui.visuals import (
+    NAMES,
+    MarketplacePicker,
+    StatisticsPanel,
+    StatusLabel,
+    clean_text,
+    theme_switch,
+)
+
+EXTRA_CARD_FIELDS = ()
 
 
 class ReportWorker(QThread):
-    def __init__(self, root: Path, task: Task, parent: QWidget) -> None:
+    def __init__(self, root: Path, task: Task, parent: QWidget, title: str | None = None, *, dark=False) -> None:
         super().__init__(parent)
         self.root = root
         self.task = task
+        self.title = title
+        self.dark = dark
         self.destination: Path | None = None
         self.error = ""
 
     def run(self) -> None:
         try:
-            self.destination = export_report(self.root, self.task)
+            self.destination = export_named_report(self.root, self.task, self.title, dark=self.dark)
         except Exception as exc:  # noqa: BLE001
             self.error = type(exc).__name__
 
@@ -72,12 +91,13 @@ class AnalysisWorker(QThread):
     progress = Signal(str)
 
     def __init__(self, root: Path, task: Task, token: CancellationToken, parent: QWidget,
-                 challenge_budget: list[int]) -> None:
+                 challenge_budget: list[int], *, absa_runtime=None) -> None:
         super().__init__(parent)
         self.root = root
         self.task = task
         self.token = token
         self.challenge_budget = challenge_budget
+        self.absa_runtime = absa_runtime
         self.result: DesktopResult | None = None
         self.error = ""
 
@@ -88,10 +108,11 @@ class AnalysisWorker(QThread):
     def run(self) -> None:
         try:
             self.token.checkpoint()
-            self.result = asyncio.run(analyze_request(
+            self.result = asyncio.run(run_cancellable(analyze_request(
                 self.root, self.task.request, self.report, settings=self.task.settings,
                 challenge_budget=self.challenge_budget,
-            ))
+                absa_runtime=self.absa_runtime,
+            ), self.token))
             self.token.checkpoint()
         except LiveError as exc:
             self.result = None
@@ -119,13 +140,53 @@ class DiscoveryWorker(QThread):
 
     def run(self):
         try:
-            self.products = asyncio.run(discover_live(self.root, self.market, self.value,
+            self.products = asyncio.run(run_cancellable(discover_live(self.root, self.market, self.value,
                                                       self.limit, self.settings, self.report,
-                                                      source_mode=self.source_mode))
+                                                      source_mode=self.source_mode), self.token))
+        except Cancelled:
+            self.products = ()
+            self.error = "Поиск отменён"
         except LiveError as exc:
             self.error = str(exc)
         except Exception as exc:  # noqa: BLE001
             self.error = type(exc).__name__
+
+
+class MultiDiscoveryWorker(DiscoveryWorker):
+    """Use existing single-market discovery serially; preserve partial successes."""
+
+    def __init__(self, root, markets, value, limit, settings, parent, **kwargs):
+        super().__init__(root, markets[0], value, limit, settings, parent, **kwargs)
+        self.markets = markets
+        self.warnings: tuple[str, ...] = ()
+
+    def run(self):
+        products = []
+        warnings = []
+        try:
+            for market in self.markets:
+                self.token.checkpoint()
+                self.market = market
+                self.products = ()
+                self.error = ""
+                self.report(f"Поиск: {NAMES[market]}…")
+                super().run()
+                self.token.checkpoint()
+                products.extend(self.products)
+                if self.error or not self.products:
+                    warnings.append(f"{NAMES[market]}: {self.error or 'карточки не найдены'}")
+        except Cancelled:
+            self.products = ()
+            self.error = "Поиск отменён"
+            return
+        except Exception as exc:  # noqa: BLE001
+            self.products = ()
+            self.error = type(exc).__name__
+            return
+        self.products = tuple(products)
+        self.warnings = tuple(warnings)
+        self.error = "" if products else "; ".join(warnings)
+
 
 
 STATUS = {
@@ -133,7 +194,7 @@ STATUS = {
     RunStatus.RUNNING: "Выполняется",
     RunStatus.CANCELLING: "Отмена…",
     RunStatus.CANCELLED: "Отменена",
-    RunStatus.COMPLETED: "Готово",
+    RunStatus.COMPLETED: "Завершено",
     RunStatus.PARTIAL: "Частично",
     RunStatus.FAILED: "Ошибка",
 }
@@ -156,19 +217,6 @@ def score_text(score: float | None) -> str:
     return "Недостаточно данных" if score is None else f"{score:.2f} / 100"
 
 
-FEATURE_NAMES = {
-    "exact_duplicate_ratio": "Точные дубликаты",
-    "near_duplicate_ratio": "Похожие тексты",
-    "semantic_cluster_ratio": "Семантически похожие отзывы",
-    "semantic_cluster_count": "Количество семантических кластеров",
-    "short_review_ratio": "Короткие отзывы",
-    "five_star_ratio": "Оценки 5★",
-    "photo_ratio": "Отзывы с фото",
-    "repeat_author_ratio": "Повторяющиеся авторы",
-    "burst_strength": "Сила временного всплеска",
-    "burst_ratio": "Отзывы во всплеске",
-    "duplicate_burst_ratio": "Дубликаты во всплеске",
-}
 REASONS = {
     "insufficient_reviews": "Мало отзывов",
     "insufficient_feature_coverage": "Недостаточно признаков",
@@ -179,7 +227,7 @@ REASONS = {
 
 def card_details(card: CardView) -> str:
     lines = [card.title, card.result.external_card_id,
-             f"Score карточки (максимум по моделям): {score_text(card.result.score)}",
+             f"Выраженность аномалий карточки: {score_text(card.result.score)}",
              (f"Отзывов: {card.reviews}; вариантов: {card.variants}; "
               f"без определённой модели: {card.result.unknown_reviews}"),
              f"Пул исчерпан: {'да' if card.exhausted else 'нет'}"]
@@ -191,8 +239,8 @@ def card_details(card: CardView) -> str:
                       "Анализ только подтверждённого артикула; охват пула не гарантирован."])
     for group in card.result.groups:
         lines.extend(["", "Модель: " + " / ".join(part for part in group.model if part),
-                      f"Выборка: {group.sample_size}; Score: {score_text(group.score)}",
-                      f"Confidence: {group.confidence:.1%}; покрытие: {group.coverage:.1%}"])
+                      f"Выборка: {group.sample_size}; Аномалии: {score_text(group.score)}",
+                      f"Достаточность данных: {group.confidence:.1%}; покрытие: {group.coverage:.1%}"])
         if group.reason:
             lines.append(REASONS.get(group.reason, group.reason))
         for key, feature in group.features.items():
@@ -213,8 +261,17 @@ class MainWindow(QMainWindow):
         settings = load_settings(root)
         limits = settings.collection.limits
         self.worker: AnalysisWorker | None = None
+        self.preview_worker: VariantWorker | None = None
+        self.absa_runtime: AbsaRuntime | None = None
+        self.browser_visibility = Event()
+        self.browser_visibility.set()
+        self.variant_timer = QTimer(self)
+        self.variant_timer.setSingleShot(True)
+        self.variant_timer.setInterval(600)
+        self.variant_timer.timeout.connect(self.open_variant_preview)
         self.discovery_worker: DiscoveryWorker | None = None
         self.discovery_review_limit = 0
+        self.discovery_all_reviews = False
         self.report_worker: ReportWorker | None = None
         self.result: DesktopResult | None = None
         self.queue = TaskQueue(load_capacity(root))
@@ -227,103 +284,161 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(central)
         title = QLabel("ReviewLens")
         title.setStyleSheet("font-size: 24px; font-weight: bold;")
-        layout.addWidget(title)
-        notice = QLabel("РЕАЛЬНЫЕ ДАННЫЕ · Строгая привязка к артикулу · Журнал: var/logs/live-collection.log")
-        notice.setWordWrap(True)
-        semantic = QLabel("Семантический анализ: включён" if settings.semantic.enabled
-                          else "Семантический анализ: выключен (config/models.yaml)")
-        semantic.setWordWrap(True)
-        notice.setStyleSheet("font-weight: bold;")
-        layout.addWidget(notice)
-        layout.addWidget(semantic)
+        header = QHBoxLayout()
+        header.addWidget(title)
+        header.addStretch()
+        self.theme_button = theme_switch(self)
+        self.full_statistics = QPushButton("Развернуть статистику")
+        self.full_statistics.setEnabled(False)
+        self.full_statistics.clicked.connect(lambda: show_full_statistics(self))
+        header.addWidget(self.full_statistics)
+        header.addWidget(self.theme_button)
+        layout.addLayout(header)
         form = QFormLayout()
-        self.market = QComboBox()
-        self.market.addItem("Wildberries", Marketplace.WB.value)
-        self.market.addItem("Ozon", Marketplace.OZON.value)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self.market = MarketplacePicker(allow_query=False)
         self.mode = QComboBox()
-        self.mode.addItem("Авто: ссылка / артикул / запрос", False)
+        self.mode.addItem("Ссылка / артикул", False)
         self.query = QLineEdit()
-        self.cards = QSpinBox()
+        self.query.textChanged.connect(self.market.set_input)
+        self.cards = LimitEdit()
         self.cards.setRange(1, limits.max_cards)
-        self.cards.setValue(limits.default_cards)
-        self.reviews = QSpinBox()
+        self.cards.setValue(1)
+        self.reviews = LimitEdit()
         self.reviews.setRange(1, limits.max_reviews)
-        self.reviews.setValue(limits.default_reviews)
+        self.reviews.setValue(200)
         form.addRow("Маркетплейс", self.market)
         form.addRow("Тип ввода", self.mode)
-        self.source_mode = QComboBox()
-        self.source_mode.addItem("По конфигурации", None)
-        self.source_mode.addItem("Авто (HTTPX / Playwright)", "auto")
-        self.source_mode.addItem("Только HTTPX", "http")
-        self.source_mode.addItem("Только Playwright", "browser")
-        form.addRow("Источник", self.source_mode)
-        form.addRow("Запрос / URL", self.query)
-        form.addRow("Лимит карточек", self.cards)
-        form.addRow("Лимит отзывов на карточку", self.reviews)
-        layout.addLayout(form)
+        form.setRowVisible(self.mode, False)
+        query_layout = QHBoxLayout()
+        query_layout.setContentsMargins(0, 0, 0, 0)
+        query_layout.addWidget(self.query, 1)
+        form.addRow("Ссылка / артикул", query_layout)
+        self.variants = VariantPicker()
+        self.variant_view = QScrollArea()
+        self.variant_view.setWidgetResizable(True)
+        self.variant_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.variant_view.setWidget(self.variants)
+        self._variants_compact = False
+        self.variants.layoutChanged.connect(self.resize_variant_view)
+        self.resize_variant_view()
+        form.addRow("Вариант товара", self.variant_view)
+        self.card_limit_controls = external_spin_controls(self.cards)
+        self.review_limit_controls = external_spin_controls(self.reviews)
+        form.addRow("Лимит карточек", self.card_limit_controls)
+        form.setRowVisible(self.card_limit_controls, False)
+        self.all_reviews = ContrastCheckBox("Просмотр всех отзывов")
+        self.all_reviews.setObjectName("allReviewsCheck")
+        self.all_reviews.setToolTip("Сбор до конца доступного источника или безопасной остановки. При ограничении доступа анализируется полученная выборка.")
+        self.all_reviews.toggled.connect(lambda checked: self.review_limit_controls.setEnabled(not checked))
+        self.show_browser = ContrastCheckBox("Отображать браузер")
+        self.show_browser.setObjectName("showBrowserCheck")
+        self.show_browser.setChecked(True)
+        self.show_browser.toggled.connect(lambda checked: self.browser_visibility.set() if checked else self.browser_visibility.clear())
+        toggles = QHBoxLayout()
+        toggles.addWidget(self.all_reviews)
+        toggles.addWidget(self.show_browser)
+        toggles.addStretch()
+        review_controls = QVBoxLayout()
+        review_controls.setContentsMargins(0, 0, 0, 0)
+        review_controls.addWidget(self.review_limit_controls)
+        review_controls.addLayout(toggles)
+        review_controls.addStretch()
+        form.addRow("Лимит отзывов", review_controls)
+        self.query.setMinimumWidth(420)
+        self.query.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        for control in (self.mode, self.cards, self.reviews):
+            control.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        for i in range(form.count()):
+            control = form.itemAt(i).widget()
+            if isinstance(control, QComboBox):
+                control.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContents)
+                control.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            elif isinstance(control, QSpinBox):
+                control.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        self.input_panel = QWidget()
+        self.input_layout = QVBoxLayout(self.input_panel)
+        self.input_layout.setContentsMargins(0, 0, 0, 0)
+        self.input_layout.addLayout(form)
+        self.input_form = form
+        self.main_layout = layout
+        layout.addWidget(self.input_panel)
         actions = QHBoxLayout()
-        self.start_button = QPushButton("Найти товары / анализировать артикул")
+        self.start_button = QPushButton("Начать анализ")
         self.cancel_discovery = QPushButton("Отменить поиск")
         self.cancel_discovery.setEnabled(False)
         self.demo_button = QPushButton("Демо аномалий WB (60 отзывов)")
         self.demo_button.setEnabled(limits.max_reviews >= 60)
         self.demo_available = False
         self.demo_button.hide()
+        actions.addStretch()
         actions.addWidget(self.start_button)
         actions.addWidget(self.cancel_discovery)
         actions.addWidget(self.demo_button)
         actions.addStretch()
-        layout.addLayout(actions)
-        layout.addWidget(QLabel("Задачи текущего сеанса"))
-        self.task_list = QListWidget()
-        self.task_list.setMaximumHeight(150)
-        layout.addWidget(self.task_list)
-        queue_actions = QHBoxLayout()
-        self.cancel_button = QPushButton("Отменить выбранную")
-        self.retry_button = QPushButton("Повторить выбранную")
+        self.input_layout.addLayout(actions)
+        self.input_actions = actions
+        sidebar = QWidget()
+        sidebar.setObjectName("sessionSidebar")
+        self.sidebar = sidebar
+        self.side_layout = side_layout = QVBoxLayout(sidebar)
+        sidebar.setMinimumWidth(205)
+        sidebar.setMaximumWidth(285)
+        side_layout.setContentsMargins(10, 10, 10, 10)
+        side_layout.setSpacing(6)
+        self.task_status = StatusLabel("Нет запущенных задач")
+        self.task_status.setWordWrap(True)
+        side_layout.addWidget(self.task_status)
+        self.cancel_button = QPushButton("Отменить задачу")
         self.clear_button = QPushButton("Очистить завершённые")
-        self.export_button = QPushButton("Экспорт HTML / CSV / JSON")
-        for control in (self.cancel_button, self.retry_button, self.clear_button, self.export_button):
-            queue_actions.addWidget(control)
-        layout.addLayout(queue_actions)
-        self.status = QLabel("Готово к запуску")
+        self.export_button = QPushButton("Экспорт отчёта")
+        for control in (self.cancel_button, self.clear_button, self.export_button):
+            side_layout.addWidget(control)
+        self.status = StatusLabel("Готово к запуску")
         self.progress = QProgressBar()
         self.progress.setRange(0, 1)
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
-        layout.addWidget(self.status)
-        layout.addWidget(self.progress)
-        splitter = QSplitter()
-        self.table = QTableWidget(0, 5)
-        self.table.setHorizontalHeaderLabels(["Карточка", "Отзывы", "Модели", "Не определены", "Score"])
-        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
-        self.table.verticalHeader().setVisible(False)
-        self.details = QPlainTextEdit()
-        self.details.setReadOnly(True)
-        self.details.setPlaceholderText("Выберите карточку, чтобы увидеть статистику по моделям.")
-        splitter.addWidget(self.table)
-        splitter.addWidget(self.details)
-        splitter.setStretchFactor(0, 3)
-        splitter.setStretchFactor(1, 2)
-        layout.addWidget(splitter, 1)
-        footer = QLabel("Score отражает выраженность паттернов, а не вероятность накрутки. "
-                        "Confidence — достаточность данных.")
-        footer.setWordWrap(True)
-        layout.addWidget(footer)
+        self.input_layout.addWidget(self.status)
+        self.input_layout.addWidget(self.progress)
+        side_layout.addStretch()
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        self.card_picker = QComboBox()
+        self.card_picker.setAccessibleName('Выбрать товар для просмотра статистики')
+        self.card_picker.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.card_picker.setMinimumContentsLength(12)
+        self.card_picker.hide()
+        self.analytics = StatisticsPanel(FEATURE_NAMES, extra_fields=EXTRA_CARD_FIELDS, feedback_root=self.root)
+        self.analytics.setMinimumHeight(180)
+        right_layout.addWidget(self.card_picker)
+        right_layout.addWidget(self.analytics, 1)
+        workspace = QSplitter(Qt.Orientation.Horizontal)
+        self.workspace = workspace
+        self.sidebar_scroll = QScrollArea()
+        self.sidebar_scroll.setWidgetResizable(True)
+        self.sidebar_scroll.setObjectName("sessionSidebarScroll")
+        self.sidebar_scroll.setWidget(sidebar)
+        self.sidebar_scroll.setMinimumWidth(205)
+        self.sidebar_scroll.setMaximumWidth(295)
+        workspace.addWidget(self.sidebar_scroll)
+        workspace.addWidget(right)
+        self.sidebar_scroll.hide()
+        workspace.setStretchFactor(0, 0)
+        workspace.setStretchFactor(1, 1)
+        workspace.setSizes([235, 925])
+        layout.addWidget(workspace, 1)
         self.setCentralWidget(central)
         self.start_button.clicked.connect(self.start)
         self.cancel_discovery.clicked.connect(self.stop_discovery)
         self.demo_button.clicked.connect(self.start_showcase)
-        self.market.currentIndexChanged.connect(self.update_hint)
+        self.market.selectionChanged.connect(self.update_hint)
         self.mode.currentIndexChanged.connect(self.update_hint)
-        self.table.itemSelectionChanged.connect(self.show_details)
-        self.task_list.currentRowChanged.connect(self.select_task)
+        self.card_picker.currentIndexChanged.connect(self.show_details)
+        self.query.textChanged.connect(self.on_variant_input)
+        self.variants.currentItemChanged.connect(self.on_variant_selected)
         self.cancel_button.clicked.connect(self.cancel_selected)
-        self.retry_button.clicked.connect(self.retry_selected)
         self.clear_button.clicked.connect(self.clear_finished)
         self.export_button.clicked.connect(self.export_selected)
         self.update_hint()
@@ -331,36 +446,20 @@ class MainWindow(QMainWindow):
 
     @Slot()
     def update_hint(self) -> None:
-        self.query.setPlaceholderText("Вставьте ссылку, введите артикул или название")
-
+        self.query.setPlaceholderText("Вставьте ссылку или введите артикул")
     def refresh_queue(self) -> None:
         tasks = self.queue.tasks
-        self.task_list.blockSignals(True)
-        try:
-            self.task_list.clear()
-            selected_row = -1
-            for row, task in enumerate(tasks):
-                request = task.request
-                status = STATUS[task.run.status]
-                self.task_list.addItem(
-                    f"{status} · {request.marketplace.value.upper()} · попытка {task.run.attempt_number}"
-                    f" · {request.value} · {str(task.run.id)[:8]}",
-                )
-                if task.run.id == self.selected_id:
-                    selected_row = row
-            self.task_list.setCurrentRow(selected_row)
-        finally:
-            self.task_list.blockSignals(False)
-        self.select_task(selected_row)
-        has_space = len(tasks) < self.queue.capacity
+        active_id = self.queue.active_id
+        task = self.queue.get(active_id) if active_id is not None else (tasks[-1] if tasks else None)
+        self.task_status.setText(STATUS[task.run.status] if task else "Нет запущенных задач")
+        self.show_task(task)
+        has_space = self.queue.has_capacity
         self.start_button.setEnabled(has_space and self.discovery_worker is None)
+        self.cancel_discovery.setEnabled(self.discovery_worker is not None or self.queue.active_id is not None)
         self.demo_button.setEnabled(has_space and self.demo_available)
         self.clear_button.setEnabled(any(t.run.status in TERMINAL for t in tasks))
 
-    @Slot(int)
-    def select_task(self, row: int) -> None:
-        tasks = self.queue.tasks
-        task = tasks[row] if 0 <= row < len(tasks) else None
+    def show_task(self, task: Task | None) -> None:
         self.selected_id = task.run.id if task else None
         status = task.run.status if task else None
         self.cancel_button.setEnabled(status in (RunStatus.PENDING, RunStatus.RUNNING))
@@ -368,14 +467,14 @@ class MainWindow(QMainWindow):
             status in (RunStatus.COMPLETED, RunStatus.PARTIAL) and task is not None and task.result is not None
             and self.report_worker is None,
         )
-        self.retry_button.setEnabled(status in TERMINAL and len(tasks) < self.queue.capacity)
         self.result = None
-        self.table.setRowCount(0)
-        self.details.clear()
+        self.card_picker.clear()
+        self.card_picker.hide()
+        self.analytics.clear_card()
         if task is not None and task.result is not None:
             self.show_result(task.result)
         elif task is not None and task.message:
-            self.details.setPlainText(f"Ошибка анализа: {task.message}")
+            self.analytics.show_message(f"Ошибка анализа: {task.message}")
 
     @Slot()
     def export_selected(self) -> None:
@@ -384,7 +483,9 @@ class MainWindow(QMainWindow):
         task = self.queue.get(self.selected_id)
         if task.run.status not in (RunStatus.COMPLETED, RunStatus.PARTIAL) or task.result is None:
             return
-        self.report_worker = ReportWorker(self.root, task, self)
+        row = self.card_picker.currentIndex()
+        title = clean_text(task.result.cards[row].title) if 0 <= row < len(task.result.cards) else None
+        self.report_worker = ReportWorker(self.root, task, self, title=title, dark=self.theme_button.isChecked())
         self.export_button.setEnabled(False)
         self.report_worker.finished.connect(self.report_finished)
         self.report_worker.start()
@@ -399,7 +500,7 @@ class MainWindow(QMainWindow):
         worker.deleteLater()
         self.refresh_queue()
         if destination is not None:
-            QMessageBox.information(self, "ReviewLens", f"Отчёт сохранён:\n{destination}")
+            show_report_actions(self, destination)
         else:
             QMessageBox.warning(self, "ReviewLens", f"Ошибка экспорта: {error}")
 
@@ -412,59 +513,143 @@ class MainWindow(QMainWindow):
             self.refresh_queue()
 
     @Slot()
-    def retry_selected(self) -> None:
-        if self.selected_id is not None:
-            try:
-                task = self.queue.retry(self.selected_id)
-            except ValueError:
-                self.status.setText("Повтор недоступен: очередь заполнена или задача ещё выполняется")
-                return
-            self.selected_id = task.run.id
-            self.refresh_queue()
-            self.start_next()
-
-    @Slot()
     def clear_finished(self) -> None:
         self.queue.clear_finished()
         self.refresh_queue()
 
-    @Slot()
-    def start(self) -> None:
-        if self.discovery_worker is not None:
+    def validate_limits(self):
+        if not self.all_reviews.isChecked() and not self.reviews.hasAcceptableInput():
+            self.status.setText('Введите целые положительные числа в допустимых пределах (см. подсказки полей).')
+            return False
+        return True
+
+    def compact_analysis_layout(self):
+        if self.input_panel.parentWidget() is self.sidebar:
             return
+        self.main_layout.removeWidget(self.input_panel)
+        self.side_layout.insertWidget(0, self.input_panel)
+        self.sidebar_scroll.show()
+        self._variants_compact = True
+        self.variants.set_compact()
+        self.resize_variant_view()
+        self.input_panel.show()
+        self.input_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+        self.market.hint.hide()
+        self.query.setMinimumWidth(0)
+        self.query.setMaximumWidth(290)
+        self.mode.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self.mode.setMaximumWidth(290)
+        self.sidebar.setMaximumWidth(390)
+        self.sidebar.setMinimumWidth(0)
+        self.sidebar_scroll.setMinimumWidth(350)
+        self.sidebar_scroll.setMaximumWidth(400)
+        self.workspace.setSizes([350, max(430, self.width() - 350)])
+        self.input_actions.setDirection(QBoxLayout.Direction.LeftToRight)
+        for index in reversed(range(self.input_actions.count())):
+            if self.input_actions.itemAt(index).spacerItem() is not None:
+                self.input_actions.takeAt(index)
+        self.input_actions.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+
+    @Slot()
+    def resize_variant_view(self):
+        height = self.variants.sizeHint().height() + 2 * self.variant_view.frameWidth()
+        self.variant_view.setFixedHeight(height if self._variants_compact else min(height, 308))
+
+    def variant_input(self):
         value = self.query.text().strip()
         try:
-            market, sku, _ = parse_input(Marketplace(self.market.currentData()), value)
+            market, sku, path = parse_input(Marketplace.WB, value)
         except (ValueError, LiveError):
-            self.status.setText("Введите корректную ссылку, артикул или запрос")
-            return
-        if sku is not None:
-            self.launch(False)
-            return
+            return None
+        if sku is None:
+            return None
+        return market, sku, value if "://" in value else "https://www.wildberries.ru" + path
+
+    @Slot()
+    def on_variant_input(self):
         if self.worker is not None:
-            self.status.setText("Для поиска дождитесь завершения активного анализа")
             return
+        entered = self.variant_input()
+        if self.preview_worker is not None:
+            if entered is not None and entered[2] == self.preview_worker.value:
+                return
+            self.preview_worker.token.cancel()
+        self.variants.set_variants(())
+        self.variant_timer.start()
+
+    @Slot()
+    def open_variant_preview(self):
+        entered = self.variant_input()
+        if entered is None or self.worker is not None or self.preview_worker is not None or self.discovery_worker is not None:
+            return
+        market, sku, value = entered
         try:
-            settings = load_settings(self.root)
+            if load_settings(self.root).cache.default_mode in (CacheMode.OFFLINE, CacheMode.REANALYZE):
+                return
         except ConfigurationError:
-            self.status.setText("Проверьте конфигурацию")
             return
-        self.discovery_review_limit = self.reviews.value()
-        worker = DiscoveryWorker(self.root, market, value, self.cards.value(), settings, self,
-                                 source_mode=self.source_mode.currentData())
-        self.discovery_worker = worker
-        worker.progress.connect(self.status.setText)
-        worker.finished.connect(self.discovery_finished)
+        self.status.setText("Загрузка вариантов товара…")
+        worker = VariantWorker(self.root, value, market, sku, self.browser_visibility, self, absa_runtime=self.absa_runtime)
+        self.preview_worker = worker
         self.cancel_discovery.setEnabled(True)
-        self.start_button.setEnabled(False)
-        self.progress.setRange(0, 0)
+        worker.options.connect(self.variant_options)
+        worker.progress.connect(self.variant_progress)
+        worker.finished.connect(self.variant_finished)
         worker.start()
+
+    @Slot(object)
+    def variant_options(self, variants):
+        if self.preview_worker is self.sender() and not self.preview_worker.token.cancelled:
+            self.variants.set_variants(variants)
+
+    @Slot()
+    def on_variant_selected(self):
+        if self.worker is None and self.preview_worker is None:
+            self.open_variant_preview()
+        if self.preview_worker is not None and self.worker is None:
+            self.preview_worker.select(self.variants.selected_sku())
+
+    @Slot(str)
+    def variant_progress(self, text):
+        if self.preview_worker is self.sender() and not self.preview_worker.token.cancelled:
+            self.status.setText(text)
+
+    @Slot()
+    def variant_finished(self):
+        preview = self.preview_worker
+        if preview is None:
+            return
+        self.preview_worker = None
+        if preview is self.worker:
+            self.variants.setEnabled(True)
+            self.finished()
+            return
+        preview.deleteLater()
+        self.variants.set_variants(())
+        self.refresh_queue()
+        if preview.error and not preview.token.cancelled:
+            self.status.setText(preview.error)
+        self.start_next()
+        entered = self.variant_input()
+        if entered is not None and entered[2] != preview.value:
+            self.variant_timer.start()
+
+    @Slot()
+    def start(self) -> None:
+        if self.discovery_worker is not None or not self.validate_limits():
+            return
+        self.launch(False)
 
     @Slot()
     def stop_discovery(self):
         if self.discovery_worker is not None:
             self.discovery_worker.token.cancel()
             self.status.setText("Отмена поиска…")
+        elif self.queue.active_id is not None:
+            self.queue.cancel(self.queue.active_id)
+            self.refresh_queue()
+        elif self.preview_worker is not None:
+            self.preview_worker.token.cancel()
 
     @Slot()
     def discovery_finished(self):
@@ -476,7 +661,11 @@ class MainWindow(QMainWindow):
         self.progress.setRange(0, 1)
         self.progress.setValue(1)
         products, error, settings = worker.products, worker.error, worker.settings
-        source_mode = worker.source_mode
+        try:
+            worker.token.checkpoint()
+        except Cancelled:
+            products, error = (), "Поиск отменён"
+        warnings = getattr(worker, "warnings", ())
         worker.deleteLater()
         self.refresh_queue()
         if error or not products:
@@ -490,8 +679,13 @@ class MainWindow(QMainWindow):
         layout.addWidget(QLabel("Выберите один или несколько артикулов для анализа"))
         items = QListWidget()
         items.setSelectionMode(QListWidget.SelectionMode.ExtendedSelection)
+        if warnings:
+            warning_label = StatusLabel("Частичный поиск: " + "; ".join(warnings))
+            warning_label.setTextFormat(Qt.TextFormat.PlainText)
+            warning_label.setWordWrap(True)
+            layout.addWidget(warning_label)
         for product in products:
-            items.addItem(f"{product.title} · {product.sku}")
+            items.addItem(clean_text(f"{NAMES[product.marketplace]} · {product.title} · {product.sku}"))
         items.setCurrentRow(0)
         layout.addWidget(items)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -501,11 +695,12 @@ class MainWindow(QMainWindow):
         if dialog.exec() == QDialog.DialogCode.Accepted:
             for index in items.selectedIndexes():
                 product = products[index.row()]
-                host = "https://www.wildberries.ru" if product.marketplace == Marketplace.WB else "https://www.ozon.ru"
+                host = "https://www.wildberries.ru"
                 try:
                     task = self.queue.submit(AnalysisRequest(product.marketplace, host + product.path, True,
                                                              1, self.discovery_review_limit, live=True,
-                                                             source_mode=source_mode), settings)
+                                                             all_reviews=self.discovery_all_reviews,
+                                                             source_mode="browser"), settings)
                 except ValueError:
                     self.status.setText("Очередь заполнена")
                     break
@@ -517,27 +712,46 @@ class MainWindow(QMainWindow):
     def start_showcase(self) -> None:
         if not self.demo_available:
             return
-        self.market.setCurrentIndex(0)
         self.mode.setCurrentIndex(0)
         self.query.setText("headphones")
+        self.market.setCurrentIndex(0)
         self.cards.setValue(1)
         self.reviews.setValue(max(60, self.reviews.value()))
         self.launch(True)
 
+
     def launch(self, showcase: bool) -> None:
         value = self.query.text().strip()
+        self.market.set_input(value)
+        selection_error = self.market.selection_error()
+        if selection_error:
+            self.status.setText(selection_error)
+            return
         if not value:
-            self.status.setText("Введите поисковый запрос или URL")
+            self.status.setText("Введите ссылку или артикул")
             return
         try:
-            market, sku, _ = parse_input(Marketplace(self.market.currentData()), value)
+            market, sku, path = parse_input(Marketplace(self.market.currentData()), value)
         except (ValueError, LiveError):
             self.status.setText("Некорректный ввод товара")
             return
-        request = AnalysisRequest(market, value, "://" in value,
-                                  1 if sku is not None else self.cards.value(),
+        if sku is None:
+            self.status.setText("Поиск по названию отключён. Введите ссылку или артикул.")
+            return
+        if "://" not in value:
+            value = "https://www.wildberries.ru" + path
+        request = AnalysisRequest(market, value, True,
+                                  1,
                                   self.reviews.value(), False, live=True,
-                                  source_mode=self.source_mode.currentData())
+                                  all_reviews=self.all_reviews.isChecked() and not showcase,
+                                  show_browser=self.show_browser.isChecked(),
+                                  source_mode="browser")
+        if self.worker is None and self.preview_worker is None:
+            self.variant_timer.stop()
+            self.open_variant_preview()
+            if self.preview_worker is None and self.variants.selected_sku() is not None:
+                self.status.setText("Для выбранного варианта нужна открытая страница Wildberries.")
+                return
         try:
             task = self.queue.submit(request, load_settings(self.root))
         except (ConfigurationError, ValueError):
@@ -550,16 +764,31 @@ class MainWindow(QMainWindow):
     def start_next(self) -> None:
         if self.worker is not None or self.discovery_worker is not None:
             return
+        if self.preview_worker is not None:
+            pending = next((task for task in self.queue.tasks if task.run.status == RunStatus.PENDING), None)
+            if pending is None:
+                return
+            if self.preview_worker.token.cancelled or pending.request.value != self.preview_worker.value:
+                self.preview_worker.token.cancel()
+                return
         started = self.queue.start_next()
         if started is None:
             self.progress.setRange(0, 1)
             self.progress.setValue(1)
             return
         task, token = started
+        self.compact_analysis_layout()
         self.progress.setRange(0, 0)
         self.status.setText("Запуск анализа…")
+        if self.preview_worker is not None:
+            self.worker = self.preview_worker
+            self.variants.setEnabled(False)
+            self.preview_worker.analyze(task, token, self.variants.selected_sku())
+            self.refresh_queue()
+            return
         self.worker = AnalysisWorker(self.root, task, token, self,
-                                     self.challenge_budgets.setdefault(task.run.job_id, [0]))
+                                     self.challenge_budgets.setdefault(task.run.job_id, [0]),
+                                     absa_runtime=self.absa_runtime)
         self.worker.progress.connect(self.show_progress)
         self.worker.finished.connect(self.finished)
         self.refresh_queue()
@@ -574,24 +803,29 @@ class MainWindow(QMainWindow):
     @Slot(object)
     def show_result(self, result: DesktopResult) -> None:
         self.result = result
-        self.table.setRowCount(len(result.cards))
-        for row, card in enumerate(result.cards):
-            values = (card.title, str(card.reviews), str(len(card.result.groups)),
-                      str(card.result.unknown_reviews), score_text(card.result.score))
-            for col, value in enumerate(values):
-                self.table.setItem(row, col, QTableWidgetItem(value))
-        if result.cards:
-            self.table.selectRow(0)
+        self.card_picker.blockSignals(True)
+        try:
+            self.card_picker.clear()
+            for card in result.cards:
+                self.card_picker.addItem(clean_text(card.title))
+            if result.cards:
+                self.card_picker.setCurrentIndex(0)
+        finally:
+            self.card_picker.blockSignals(False)
+        self.card_picker.setVisible(len(result.cards) > 1)
+        self.show_details()
         if not result.cards:
-            self.details.setPlainText("Карточки не найдены")
+            self.analytics.show_message("Карточки не найдены")
 
     @Slot()
     def show_details(self) -> None:
-        row = self.table.currentRow()
-        if self.result is not None and 0 <= row < len(self.result.cards):
-            self.details.setPlainText(card_details(self.result.cards[row]))
+        row = self.card_picker.currentIndex()
+        available = self.result is not None and 0 <= row < len(self.result.cards)
+        self.full_statistics.setEnabled(available)
+        if available:
+            self.analytics.show_card(self.result.cards[row], self.result)
         else:
-            self.details.clear()
+            self.analytics.clear_card()
 
     @Slot()
     def finished(self) -> None:
@@ -601,9 +835,13 @@ class MainWindow(QMainWindow):
         task = self.queue.finish(worker.task.run.id, result=worker.result, error=worker.error)
         self.worker = None
         worker.deleteLater()
-        self.status.setText(STATUS[task.run.status] + (" — " + task.result.warning if task.result and task.result.warning else ""))
+        self.status.setText(STATUS[task.run.status])
         self.refresh_queue()
         self.start_next()
+        entered = self.variant_input()
+        if self.worker is None and entered is not None and entered[2] != task.request.value:
+            self.variants.set_variants(())
+            self.variant_timer.start()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         if self.report_worker is not None:
@@ -611,6 +849,11 @@ class MainWindow(QMainWindow):
             event.ignore()
         elif self.worker is not None or self.discovery_worker is not None:
             self.status.setText("Отмените задачи или дождитесь их окончания перед закрытием")
+            event.ignore()
+        elif self.preview_worker is not None:
+            self.variant_timer.stop()
+            self.preview_worker.token.cancel()
+            self.preview_worker.finished.connect(self.close)
             event.ignore()
         else:
             event.accept()
@@ -631,16 +874,39 @@ def main() -> int:
             QMessageBox.critical(None, "ReviewLens", "Проверьте конфигурацию и корень проекта.")
         return 1
     if args.smoke:
-        window.close()
-        print("GUI CONSTRUCTION OK")
+        # Explicit Qt shutdown
+        from PySide6.QtCore import QCoreApplication, QEvent
+
+        if not window.close():
+            print("GUI CLOSE FAILED", flush=True)
+            return 1
+
+        window.deleteLater()
+        QCoreApplication.sendPostedEvents(
+            None, QEvent.Type.DeferredDelete
+        )
+        app.processEvents()
+        QCoreApplication.sendPostedEvents(
+            None, QEvent.Type.DeferredDelete
+        )
+
+        del window
+        app.shutdown()
+
+        print("GUI CONSTRUCTION OK", flush=True)
+        print("GUI SHUTDOWN OK", flush=True)
         return 0
-    window.show()
-    return app.exec()
+    window.showMaximized()
+    def warm_model():
+        window.absa_runtime = AbsaRuntime(window.root)
+
+    QTimer.singleShot(0, window, warm_model)
+    try:
+        return app.exec()
+    finally:
+        if window.absa_runtime is not None:
+            window.absa_runtime.close()
 
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-# ReviewLens stage 10.1 patch applied
-
-# ReviewLens stage 10.2 diagnostics applied

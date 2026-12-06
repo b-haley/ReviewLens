@@ -10,7 +10,6 @@ captcha_timeout_seconds: 300
 browser_observe_seconds: 20
 max_response_bytes: 16000000
 wb_search_url: https://search.wb.ru/exactmatch/ru/common/v18/search
-wb_detail_url: https://card.wb.ru/cards/v4/detail
 wb_reviews_url: https://feedbacks1.wb.ru/feedbacks/v1/{pool}
 # Regional parameters affect the search result and are not anti-bot settings.
 wb_params:
@@ -19,7 +18,6 @@ wb_params:
   dest: -1257786
   spp: 30
   lang: ru
-ozon_api_url: https://www.ozon.ru/api/composer-api.bx/page/json/v2
 
 # Default transport: auto / http / browser. Access restrictions still apply.
 source_mode: auto

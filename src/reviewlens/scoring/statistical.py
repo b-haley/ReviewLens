@@ -34,7 +34,7 @@ class CardScore:
 def analyze_card(
     card: Card, variants: tuple[Variant, ...], revisions: tuple[ReviewRevision, ...],
     settings: Settings, *, exhausted: bool, min_reviews: int,
-    embeddings: EmbeddingService | None = None,
+    embeddings: EmbeddingService | None = None, evidence=None,
 ) -> CardScore:
     if min_reviews < 1:
         raise ValueError("min_reviews must be positive")
@@ -46,11 +46,19 @@ def analyze_card(
     cfg = settings.scoring
     results = []
     attribution = (len(revisions) - unknown) / len(revisions) if revisions else 0.0
-    for group in groups:
+    if evidence is not None:
+        evidence[-1, 'review_count'] = revisions
+        assigned = {r.review_id for group in groups for r in group.revisions}
+        evidence[-1, 'unknown_reviews'] = tuple(r for r in revisions if r.review_id not in assigned)
+    for group_number, group in enumerate(groups):
+        members = {} if evidence is not None else None
         features = extract_features(group.revisions, settings.analysis, exhausted=exhausted,
-                                    burst_threshold=cfg.thresholds["burst_strength"].low)
+                                    burst_threshold=cfg.thresholds["burst_strength"].low, members=members)
         if settings.semantic.enabled and embeddings is not None:
-            features.update(semantic_features(group.revisions, embeddings))
+            features.update(semantic_features(group.revisions, embeddings, members=members))
+        if evidence is not None:
+            evidence[group_number, 'review_count'] = group.revisions
+            evidence.update({(group_number, key): rows for key, rows in members.items()})
         scaled = {}
         for key, feature in features.items():
             if feature.value is not None and key in cfg.thresholds:

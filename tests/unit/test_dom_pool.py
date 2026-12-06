@@ -1,11 +1,7 @@
 """Offline tests for DOM pool observations."""
 
-import json
-from html import escape
-
 from reviewlens.marketplaces.live.dom_pool import (
     merge_prefix,
-    parse_ozon,
     parse_wb,
 )
 
@@ -41,27 +37,3 @@ def test_append_only_collection():
 
     assert merge_prefix(first, second) == second
     assert merge_prefix(second, first) is None
-
-
-def test_ozon_pinned_review_excluded():
-    state = {
-        "reviewHeader": {"rating": {"value": 5}},
-        "reviewBody": {"content": [{"text": "Pinned"}]},
-        "reviewFooter": {},
-    }
-
-    encoded = escape(json.dumps(state), quote=True)
-
-    html = (
-        '<div id="comments"></div>'
-        '<div data-widget="pinnedReview">Pinned</div>'
-        '<div id="state-pinnedReview-123-default-1" '
-        f'data-state="{encoded}"></div>'
-    )
-
-    rows, _, info = parse_ozon(html, 42)
-
-    assert rows == []
-    assert info["pinned_excluded"] == 1
-
-# ReviewLens stage 10.7

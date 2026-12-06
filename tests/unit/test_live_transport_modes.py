@@ -11,7 +11,7 @@ from reviewlens.marketplaces.live.transport import LiveConfig, Transport
 
 
 def test_feedback_url_preserves_pool():
-    assert parse_input(Marketplace.OZON, "https://www.wildberries.ru/catalog/42/feedbacks?imtId=10") == (
+    assert parse_input(Marketplace.WB, "https://www.wildberries.ru/catalog/42/feedbacks?imtId=10") == (
         Marketplace.WB, 42, "/catalog/42/feedbacks?imtId=10",
     )
 
@@ -47,7 +47,3 @@ async def test_browser_mode_independent(config_root: Path):
 
 def test_schema_reviews_does_not_invent_sku_or_id():
     assert schema_reviews(['{"@type":"Review","reviewBody":"text"}'], 42) is None
-
-# ReviewLens stage 10.1 patch applied
-
-# ReviewLens stage 10.2 diagnostics applied

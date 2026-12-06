@@ -1,5 +1,4 @@
 """Strict, deliberately conservative parsers for undocumented storefront JSON."""
-import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -8,7 +7,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from reviewlens.domain.enums import Marketplace
-from reviewlens.marketplaces.ozon.identity import parse_product_url as ozon_id
+from reviewlens.marketplaces.live.observations import (
+    wb_metadata,
+)
 from reviewlens.marketplaces.wb.identity import parse_product_url as wb_id
 
 
@@ -44,6 +45,9 @@ class Product(LiveModel):
     pool: int | None = None
     feedback_path: str | None = None
     brand: str | None = None
+    image_url: str | None = None
+    price: str | None = None
+    variant: str | None = None
     total: int | None = Field(default=None, ge=0)
 
 
@@ -119,9 +123,7 @@ def parse_input(market: Marketplace, value: str) -> tuple[Marketplace, int | Non
                     raise LiveError("Некорректная ссылка WB на отзывы: требуется imtId")
                 return Marketplace.WB, sku, path
             return Marketplace.WB, wb_id(value), url.path
-        if url.netloc in {"www.ozon.ru", "ozon.ru"}:
-            return Marketplace.OZON, ozon_id(value), url.path
-        raise LiveError("Поддерживаются только прямые HTTPS-ссылки WB и Ozon")
+        raise LiveError("Поддерживаются только прямые HTTPS-ссылки Wildberries")
     if value.isascii() and value.isdecimal():
         sku = positive(value)
         if sku is None:
@@ -131,7 +133,7 @@ def parse_input(market: Marketplace, value: str) -> tuple[Marketplace, int | Non
 
 
 def product_path(market: Marketplace, sku: int) -> str:
-    return f"/catalog/{sku}/detail.aspx" if market == Marketplace.WB else f"/product/{sku}/"
+    return f"/catalog/{sku}/detail.aspx"
 
 
 def object_list(value: object) -> list[dict]:
@@ -155,6 +157,7 @@ def wb_products(data: dict) -> tuple[Product, ...]:
                               path=product_path(Marketplace.WB, sku), pool=pool,
                               feedback_path=wb_feedback_path(item.get("feedback_path") or "", sku),
                               brand=item.get("brand") or None,
+                              **wb_metadata(item),
                               total=total if type(total) is int and total >= 0 else None))
     return tuple(result)
 
@@ -187,104 +190,3 @@ def wb_reviews(data: dict) -> ReviewPage:
                                 photo_count=len(photos) if isinstance(photos, list) else None))
     # This legacy endpoint is capped; never assume the full marketplace pool was returned.
     return ReviewPage(tuple(result))
-
-
-def widgets(data: dict, prefix: str) -> list[dict]:
-    states = data.get("widgetStates")
-    if not isinstance(states, dict):
-        raise ContractError("Ozon: отсутствует widgetStates")
-    result = []
-    for key, value in states.items():
-        if key.startswith(prefix):
-            decoded = json.loads(value) if isinstance(value, str) else value
-            if not isinstance(decoded, dict):
-                raise ContractError("Ozon: изменился формат виджета")
-            result.append(decoded)
-    if not result:
-        raise ContractError(f"Ozon: отсутствует виджет {prefix}")
-    return result
-
-
-def ozon_search(data: dict) -> tuple[Product, ...]:
-    products = {}
-    for widget in widgets(data, "tileGrid"):
-        for item in object_list(widget.get("items")):
-            link = (item.get("action") or {}).get("link")
-            if not isinstance(link, str):
-                continue
-            path = urlsplit(link).path
-            try:
-                sku = ozon_id("https://www.ozon.ru" + path)
-            except ValueError:
-                continue
-            if positive(item.get("sku") or item.get("id")) not in (None, sku):
-                raise ContractError("Ozon: противоречивый SKU в поиске")
-            title = None
-            for atom in item.get("mainState") or []:
-                if not isinstance(atom, dict):
-                    continue
-                text = atom.get("textDS") or {}
-            if (
-                (text.get("testInfo") or {}).get("automatizationId") == "tile-name"
-                and isinstance(text.get("text"), str)
-                and text["text"].strip()
-            ):
-                title = text["text"]
-                break
-            # Search tile names are optional; require the product heading before analysis.
-            products[sku] = Product(marketplace=Marketplace.OZON, sku=sku,
-                                    title=title or f"SKU {sku}", path=path)
-    return tuple(products.values())
-
-
-def ozon_product(data: dict, sku: int, path: str) -> Product:
-    heading = widgets(data, "webProductHeading")[0].get("title")
-    if not isinstance(heading, str) or not heading.strip():
-        raise ContractError("Ozon: нет названия карточки")
-    # The response must have a product URL consistent with the requested SKU when present.
-    return Product(marketplace=Marketplace.OZON, sku=sku, title=heading, path=path)
-
-
-def ozon_reviews(data: dict, requested_path: str | None = None) -> ReviewPage:
-    result = []
-    next_path = None
-    for widget in widgets(data, "webListReviews"):
-        for item in object_list(widget.get("reviews")):
-            content = item.get("content") or {}
-            product = item.get("product") or {}
-            sku = positive(item.get("itemId")) or positive(item.get("sku")) or positive(product.get("sku"))
-            photos = content.get("photos")
-            result.append(RawReview(id=item.get("uuid") or item.get("id") or item.get("reviewId"), sku=sku,
-                                    rating=content.get("score"),
-                                    published_at=timestamp(item.get("publishedAt") or item.get("createdAt")),
-                                    text=text_parts(content.get("comment"), content.get("positive"),
-                                                    content.get("negative")),
-                                    photo_count=len(photos) if isinstance(photos, list) else None))
-        candidate = widget.get("nextPage")
-        if isinstance(candidate, str) and candidate.startswith("/product/"):
-            next_path = candidate
-        elif requested_path and isinstance(widget.get("paging"), dict):
-            paging = widget["paging"]
-            if paging.get("nextButton"):
-                parts = urlsplit(requested_path)
-                params = parse_qs(parts.query)
-                current = int(params.get("page", ["1"])[0])
-                reported = positive(paging.get("page"))
-                if reported is not None and reported != current:
-                    raise ContractError("Ozon: источник вернул другую страницу")
-                params["page"] = [str(current + 1)]
-                next_path = parts.path + "?" + urlencode(params, doseq=True)
-    # No documented exhaustion signal: absence of nextPage is not proof of completeness.
-    return ReviewPage(tuple(result), next_path)
-
-
-def safe_next(path: str, sku: int) -> str:
-    parts = urlsplit(path)
-    if parts.scheme or parts.netloc or not re.fullmatch(r"/product/[^/]+/reviews/?", parts.path):
-        raise ContractError("Небезопасный или неизвестный курсор Ozon")
-    base = parts.path.rsplit("/reviews", 1)[0] + "/"
-    if ozon_id("https://www.ozon.ru" + base) != sku:
-        raise ContractError("Курсор ведёт к другому товару")
-    return path
-
-# ReviewLens stage 10.1 patch applied

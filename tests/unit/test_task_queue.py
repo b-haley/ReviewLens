@@ -45,7 +45,7 @@ def test_cancel_running_and_pending(config_root: Path) -> None:
 def test_failure_retry_capacity_and_clear(config_root: Path) -> None:
     settings = load_settings(config_root)
     queue = TaskQueue(2)
-    req = AnalysisRequest(Marketplace.OZON, "speakers", False, 1, 60)
+    req = AnalysisRequest(Marketplace.WB, "speakers", False, 1, 60)
     task = queue.submit(req, settings)
     queue.start_next()
     failed = queue.finish(task.run.id, error="ValueError")
@@ -56,10 +56,11 @@ def test_failure_retry_capacity_and_clear(config_root: Path) -> None:
     assert retried.run.attempt_number == 2
     assert retried.run.effective_config_hash == task.run.effective_config_hash
     assert retried.request == req
+    independent = queue.submit(req, settings)
     with pytest.raises(ValueError):
         queue.submit(req, settings)
     queue.clear_finished()
-    assert queue.tasks == (retried,)
+    assert queue.tasks == (retried, independent)
 
 
 def test_settings_are_captured(config_root: Path) -> None:

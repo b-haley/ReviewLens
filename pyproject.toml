@@ -54,6 +54,9 @@ asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 target-version = "py312"
+extend-exclude = [
+    ".stage_backups",
+]
 
 [tool.mypy]
 python_version = "3.12"

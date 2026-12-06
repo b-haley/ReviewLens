@@ -22,8 +22,12 @@ class CancellationToken:
     def cancel(self) -> None:
         self._event.set()
 
+    @property
+    def cancelled(self) -> bool:
+        return self._event.is_set()
+
     def checkpoint(self) -> None:
-        if self._event.is_set():
+        if self.cancelled:
             raise Cancelled
 
 
@@ -52,12 +56,18 @@ class TaskQueue:
     def tasks(self) -> tuple[Task, ...]:
         return tuple(self._tasks.values())
 
+    @property
+    def has_capacity(self) -> bool:
+        """Terminal tasks remain in history but never consume a queue slot."""
+        outstanding = sum(task.run.status not in TERMINAL for task in self._tasks.values())
+        return outstanding < self.capacity
+
     def get(self, task_id: UUID) -> Task:
         return self._tasks[task_id]
 
     def _insert(self, request: AnalysisRequest, settings: Settings, job_id: UUID,
                 attempt: int) -> Task:
-        if len(self._tasks) >= self.capacity:
+        if not self.has_capacity:
             raise ValueError("Queue is full")
         captured = settings.model_copy(deep=True)
         run = Run(job_id, attempt, captured.app.algorithm_version,

@@ -6,7 +6,7 @@ import pytest
 
 from reviewlens.config.loader import load_settings
 from reviewlens.domain.enums import Marketplace
-from reviewlens.marketplaces.live.contracts import AccessDenied
+from reviewlens.marketplaces.live.contracts import AccessDenied, Product
 from reviewlens.marketplaces.live.source import Storefront
 from reviewlens.marketplaces.live.transport import LiveConfig, Transport
 from reviewlens.ui.service import AnalysisRequest, analyze_request
@@ -44,13 +44,15 @@ async def test_denial_recovers_existing_cache_without_retry(monkeypatch, config_
     calls = []
     async def get(self, url, params=None):
         calls.append(url)
-        if "detail" in url:
-            return {"products": [{"id": 42, "root": 10, "name": "Товар"}]}
         return {"feedbacks": [{"id": "r", "nmId": 42, "productValuation": 5,
                                "createdDate": datetime.now(UTC).isoformat()}]}
+    async def detail(self, sku, path):
+        calls.append(path)
+        return Product(marketplace=Marketplace.WB, sku=sku, title="Товар", path=path, pool=10)
     async def save(root, batch, version):
         return None
     monkeypatch.setattr(Transport, "get", get)
+    monkeypatch.setattr(Storefront, "detail", detail)
     monkeypatch.setattr("reviewlens.marketplaces.live.service.save_batch", save)
     settings = load_settings(config_root)
     request = AnalysisRequest(Marketplace.WB, "42", False, 1, 200, live=True, source_mode="http")
@@ -58,11 +60,10 @@ async def test_denial_recovers_existing_cache_without_retry(monkeypatch, config_
     assert first.cards[0].reviews == 1
     assert len(calls) == 2
     async def forbidden(self, url, params=None):
-        if fail_at == "reviews" and "detail" in url:
-            return await get(self, url, params)
         calls.append(url)
         raise AccessDenied("HTTP 403")
-    monkeypatch.setattr(Transport, "get", forbidden)
+    monkeypatch.setattr(Storefront if fail_at == "detail" else Transport,
+                        "detail" if fail_at == "detail" else "get", forbidden)
     request = AnalysisRequest(Marketplace.WB, "42", False, 1, 200, live=True, source_mode="auto")
     result = await analyze_request(config_root, request, settings=settings)
     assert result.partial and "403" in result.warning

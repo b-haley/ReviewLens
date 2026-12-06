@@ -1,0 +1,20 @@
+name: PostgreSQL integration checks
+on: [push, pull_request]
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --group dev
+      - shell: bash
+        run: |
+          find config -name '*.yaml.example' -exec sh -c 'cp "$1" "${1%.example}"' _ {} \;
+          cp compose.yaml.example compose.yaml
+          uv run --no-sync python -c 'import secrets; from pathlib import Path; Path(".env").write_text("".join(f"REVIEWLENS_TEST_DB_{name}={secrets.token_hex(32)}\n" for name in ("PASSWORD", "MIGRATION_PASSWORD", "ADMIN_PASSWORD")))'
+          uv run --no-sync python -m reviewlens db preflight --test
+          docker compose --profile test up -d --wait postgres-test
+          uv run --no-sync alembic -x target=test upgrade head
+          REVIEWLENS_RUN_DB_TESTS=1 uv run --no-sync python -m pytest tests/integration -q
+      - if: always()
+        run: docker compose --profile test down

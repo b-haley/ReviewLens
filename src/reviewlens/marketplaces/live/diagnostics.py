@@ -46,5 +46,3 @@ class LiveDiagnostics:
         if self.logger is not None:
             payload = {"trace": self.trace_id, "market": self.market, "mode": self.mode, "event": event, **fields}
             self.logger.info(json.dumps(payload, ensure_ascii=False))
-
-# ReviewLens stage 10.2 diagnostics applied

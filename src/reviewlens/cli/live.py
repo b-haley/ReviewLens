@@ -68,7 +68,7 @@ async def execute(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--market", choices=["wb", "ozon"], required=True)
+    parser.add_argument("--market", choices=["wb"], required=True)
     parser.add_argument("value", help="Product URL, article or query")
     parser.add_argument("--root", type=Path, default=Path.cwd())
     parser.add_argument("--cards", type=int, default=1)
@@ -89,9 +89,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-# ReviewLens stage 10.1 patch applied
-
-# ReviewLens stage 10.2 diagnostics applied
-
-# ReviewLens stage 10.7

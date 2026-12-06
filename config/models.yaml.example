@@ -1,4 +1,4 @@
-# Stage 8: enable only after explicitly preparing the pinned model.
+# Enable semantic analysis after preparing the configured embedding model.
 enabled: false
 model:
   name: sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2

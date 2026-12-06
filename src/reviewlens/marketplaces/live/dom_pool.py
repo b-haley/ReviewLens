@@ -15,23 +15,42 @@ from uuid import uuid4
 
 import yaml
 from bs4 import BeautifulSoup
-from pydantic import ValidationError
 
+from reviewlens.analysis.absa import AbsaService
+from reviewlens.analysis.observed_temporal import observed_temporal, scoring_settings
 from reviewlens.analysis.semantic.embedding_service import EmbeddingService
 from reviewlens.domain.entities.card import Card
 from reviewlens.domain.entities.review import ReviewRevision
 from reviewlens.domain.entities.variant import Variant
 from reviewlens.domain.enums import CacheMode, IdentityKind, Marketplace
 from reviewlens.domain.value_objects import CardIdentity
+from reviewlens.marketplaces.live.completion import collection_complete
 from reviewlens.marketplaces.live.contracts import (
     ContractError,
     LiveError,
-    ozon_reviews,
+    product_path,
+    wb_feedback_path,
+)
+from reviewlens.marketplaces.live.observations import (
+    product_metadata,
+    visible_day,
 )
 from reviewlens.marketplaces.live.transport import Transport, allowed_url
+from reviewlens.marketplaces.live.wb_fast import (
+    MEDIA_URL,
+    STOP_JS,
+    IncrementalRows,
+    NetworkObserver,
+    challenge_visible_title,
+    larger_cache,
+    scroll_wait,
+    skip_attachment,
+)
+from reviewlens.marketplaces.live.wb_variants import ACTIVE, SWATCH, selector
 from reviewlens.marketplaces.live.wb_visible import ITEM, parse_visible_html
 from reviewlens.scoring.statistical import analyze_card
 from reviewlens.storage.live import write_cache
+from reviewlens.ui.content_metrics import analyze_model_content
 
 ALL_FILTER = (
     '[class*="feedbacksColorsItem--"]'
@@ -62,10 +81,10 @@ def load_dom_config(root):
     )
 
     if not isinstance(supplied, dict):
-        raise LiveError("РќРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ dom_pool.yaml")
+        raise LiveError('Некорректный dom_pool.yaml')
 
     if set(supplied) - set(DEFAULTS):
-        raise LiveError("РќРµРёР·РІРµСЃС‚РЅС‹Рµ РїР°СЂР°РјРµС‚СЂС‹ dom_pool.yaml")
+        raise LiveError('Неизвестные параметры dom_pool.yaml')
 
     cfg = DEFAULTS | supplied
 
@@ -86,13 +105,13 @@ def load_dom_config(root):
             raise LiveError(f"РћР¶РёРґР°РµС‚СЃСЏ С†РµР»РѕРµ С‡РёСЃР»Рѕ: {key}")
 
     if cfg["max_reviews"] > 1000:
-        raise LiveError("DOM-РїР°СЂСЃРµСЂ РѕРіСЂР°РЅРёС‡РµРЅ 1000 РѕС‚Р·С‹РІР°РјРё")
+        raise LiveError('DOM-парсер ограничен 1000 отзывами')
 
     if cfg["interval_seconds"] < 1:
         raise LiveError("РРЅС‚РµСЂРІР°Р» РїСЂРѕРєСЂСѓС‚РєРё РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РЅРµ РјРµРЅРµРµ СЃРµРєСѓРЅРґС‹")
 
     if cfg["max_iterations"] > 200:
-        raise LiveError("РЎР»РёС€РєРѕРј Р±РѕР»СЊС€РѕР№ Р»РёРјРёС‚ РїСЂРѕРєСЂСѓС‚РєРё")
+        raise LiveError('Слишком большой лимит прокрутки')
 
     return cfg
 
@@ -105,49 +124,14 @@ def use_dom(cfg, sku, value):
 
 
 def storefront_url(market, sku, value):
-    if market == Marketplace.WB:
-        return f"https://www.wildberries.ru/catalog/{sku}/feedbacks"
-
-    if value.startswith("https://"):
-        parts = urlsplit(value)
-
-        if parts.hostname not in {"www.ozon.ru", "ozon.ru"}:
-            raise LiveError("РќРµРєРѕСЂСЂРµРєС‚РЅР°СЏ СЃСЃС‹Р»РєР° Ozon")
-
-        path = parts.path
-
-        if not re.fullmatch(
-            rf"/product/(?:[^/]+-)?{sku}/?",
-            path,
-        ):
-            raise LiveError("РћР¶РёРґР°РµС‚СЃСЏ РѕСЃРЅРѕРІРЅР°СЏ СЃС‚СЂР°РЅРёС†Р° С‚РѕРІР°СЂР° Ozon")
-
-        return "https://www.ozon.ru" + path
-
-    return f"https://www.ozon.ru/product/{sku}/"
+    return f"https://www.wildberries.ru/catalog/{sku}/feedbacks"
 
 
 def same_product(url, market, sku):
     parts = urlsplit(url)
-
-    if parts.scheme != "https":
-        return False
-
-    if market == Marketplace.WB:
-        return (
-            parts.hostname in {"www.wildberries.ru", "wildberries.ru"}
-            and parts.path.rstrip("/") == f"/catalog/{sku}/feedbacks"
-        )
-
-    return (
-        parts.hostname in {"www.ozon.ru", "ozon.ru"}
-        and bool(
-            re.fullmatch(
-                rf"/product/(?:[^/]+-)?{sku}/?",
-                parts.path,
-            )
-        )
-    )
+    return (parts.scheme == "https"
+            and parts.hostname in {"www.wildberries.ru", "wildberries.ru"}
+            and parts.path.rstrip("/") == f"/catalog/{sku}/feedbacks")
 
 
 def parse_wb(html, sku):
@@ -156,7 +140,7 @@ def parse_wb(html, sku):
     active = soup.select_one(ACTIVE_FILTER)
 
     if all_filter is not None and active is None:
-        raise ContractError("WB: С„РёР»СЊС‚СЂ В«Р’СЃРµВ» РЅРµ РІС‹Р±СЂР°РЅ")
+        raise ContractError('WB: фильтр «Все» не выбран')
 
     scope = "wb_all" if active is not None else "wb_page_pool"
 
@@ -189,201 +173,29 @@ def dict_value(value):
     return value if isinstance(value, dict) else {}
 
 
-def ozon_individual_review(state):
-    """Recognize only the observed reviewHeader/reviewBody structure."""
-
-    header = dict_value(state.get("reviewHeader"))
-    body = dict_value(state.get("reviewBody"))
-    footer = dict_value(state.get("reviewFooter"))
-
-    rating = dict_value(header.get("rating")).get("value")
-
-    content = body.get("content", [])
-    texts = [
-        item["text"].strip()
-        for item in content
-        if isinstance(item, dict)
-        and isinstance(item.get("text"), str)
-        and item["text"].strip()
-    ]
-
-    usefulness = dict_value(footer.get("usefulness"))
-    useful = dict_value(usefulness.get("useful"))
-    vote = dict_value(useful.get("vote"))
-    data = dict_value(vote.get("data"))
-
-    if type(rating) is not int or not 1 <= rating <= 5:
-        return None
-
-    review_id = data.get("reviewUuid")
-    item_id = str(data.get("itemId", ""))
-
-    if not isinstance(review_id, str) or not item_id.isdecimal():
-        return None
-
-    return {
-        "review_id": review_id,
-        "review_sku": int(item_id),
-        "rating": rating,
-        "text": "\n".join(texts) or None,
-        "date_display": dict_value(header.get("date")).get("text"),
-        "published_at": None,
-        "has_photo": None,
-        "has_video": None,
-    }
 
 
-def parse_ozon(html, sku):
-    soup = BeautifulSoup(html, "html.parser")
-    rows = []
-    seen = set()
-
-    pinned = len(soup.select('[data-widget="pinnedReview"]'))
-
-    widgets = sorted({
-        str(node.get("data-widget"))
-        for node in soup.select("[data-widget]")
-        if re.search(
-            r"review|comment|opinion|paginat",
-            str(node.get("data-widget", "")),
-            re.IGNORECASE,
-        )
-    })
-
-    candidates = 0
-
-    for node in soup.select("[id^='state-'][data-state]"):
-        match = re.match(
-            r"state-([A-Za-z0-9_]+)-\d+-",
-            str(node.get("id", "")),
-        )
-
-        if match is None:
-            continue
-
-        widget = match.group(1)
-
-        # A pinned review is not an ordinary sample.
-        if widget == "pinnedReview":
-            continue
-
-        if not re.search(r"review|opinion", widget, re.IGNORECASE):
-            continue
-
-        rendered = soup.select(f'[data-widget="{widget}"]')
-
-        if not rendered:
-            continue
-
-        try:
-            state = json.loads(node["data-state"])
-        except (ValueError, TypeError):
-            continue
-
-        if not isinstance(state, dict):
-            continue
-
-        parsed = []
-
-        # Compatibility with the previously implemented strict parser.
-        if widget.startswith("webListReviews") and "reviews" in state:
-            try:
-                page = ozon_reviews({
-                    "widgetStates": {
-                        "webListReviews": state
-                    }
-                })
-            except (
-                ContractError,
-                ValidationError,
-                ValueError,
-                TypeError,
-                KeyError,
-            ):
-                continue
-
-            for review in page.reviews:
-                parsed.append({
-                    "review_id": review.id,
-                    "review_sku": review.sku,
-                    "rating": review.rating,
-                    "text": review.text,
-                    "published_at": review.published_at.isoformat(),
-                    "has_photo": (
-                        review.photo_count > 0
-                        if review.photo_count is not None
-                        else None
-                    ),
-                })
-
-        elif all(
-            key in state
-            for key in ("reviewHeader", "reviewBody", "reviewFooter")
-        ):
-            candidate = ozon_individual_review(state)
-
-            if candidate is not None:
-                parsed.append(candidate)
-
-        for row in parsed:
-            candidates += 1
-
-            if row["review_sku"] != sku:
-                continue
-
-            # For the unverified individual widget structure, require
-            # confirmation that its text is present in rendered HTML.
-            if not widget.startswith("webListReviews"):
-                text = row.get("text")
-
-                if not text:
-                    continue
-
-                normalized = " ".join(text.split())
-
-                if not any(
-                    normalized in " ".join(
-                        element.get_text(" ", strip=True).split()
-                    )
-                    for element in rendered
-                ):
-                    continue
-
-            if row["review_id"] in seen:
-                continue
-
-            seen.add(row["review_id"])
-            rows.append(row)
-
-    return rows, "ozon_verified_sku", {
-        "pinned_excluded": pinned,
-        "candidate_reviews": candidates,
-        "review_widgets": widgets,
-        "comments_anchor_present": soup.select_one("#comments") is not None,
-    }
 
 
 def parse_page(html, market, sku):
-    if market == Marketplace.WB:
-        return parse_wb(html, sku)
-
-    return parse_ozon(html, sku)
+    return parse_wb(html, sku)
 
 
 def merge_prefix(previous, current):
-    """
-    Append-only review lists may grow while scrolling.
-
-    Never deduplicate WB rows by review text.
-    Stop on ambiguous reordering or virtualization.
-    """
+    """Append-only observations; allow photo metadata to become more precise."""
     if len(current) < len(previous):
         return None
-
-    if current[:len(previous)] != previous:
-        return None
-
-    return current
+    merged = []
+    for old, new in zip(previous, current[:len(previous)], strict=True):
+        old_identity = {key: value for key, value in old.items() if key != "has_photo"}
+        new_identity = {key: value for key, value in new.items() if key != "has_photo"}
+        if old_identity != new_identity:
+            return None
+        item = dict(new)
+        if old.get("has_photo") is True or (new.get("has_photo") is None and old.get("has_photo") is not None):
+            item["has_photo"] = old["has_photo"]
+        merged.append(item)
+    return merged + current[len(previous):]
 
 
 async def select_wb_all(page):
@@ -391,7 +203,7 @@ async def select_wb_all(page):
     count = await selector.count()
 
     if count > 1:
-        raise ContractError("WB: РЅРµРѕРґРЅРѕР·РЅР°С‡РЅС‹Р№ С„РёР»СЊС‚СЂ С†РІРµС‚РѕРІ")
+        raise ContractError('WB: неоднозначный фильтр цветов')
 
     if count == 0:
         return
@@ -399,14 +211,16 @@ async def select_wb_all(page):
     classes = await selector.get_attribute("class") or ""
 
     if "isActive--" not in classes:
-        await selector.click(timeout=10000)
+        await selector.click(timeout=5000)
         await page.locator(ACTIVE_FILTER).wait_for(
             state="visible",
-            timeout=10000,
+            timeout=5000,
         )
 
 
-async def collect_rendered(page, transport, market, sku, limit, cfg):
+async def collect_rendered(page, transport, market, sku, limit, cfg, network=None, *, variant_sku=None):
+    from playwright.async_api import Error as PlaywrightError
+
     rows = []
     info = {}
     scope = None
@@ -418,12 +232,18 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
 
     def response_handler(response):
         if (
-            response.status in (403, 429, 498)
+            response.status in (401, 403, 407, 429, 451, 498)
             and response.request.resource_type
             in ("document", "xhr", "fetch")
-            and allowed_url(response.url, market)
+            and (allowed_url(response.url, market) or (network is not None and network.is_candidate(response)))
         ):
             blocked.append(response.status)
+            retry_header = response.headers.get("retry-after") if response.status in (429, 498) else None
+            if response.status == 429:
+                transport.rate_limit(retry_header)
+            else:
+                transport.deny(response.status, response.url, reason="dom_access_restricted",
+                               retry_header=retry_header)
 
             transport.trace(
                 "dom_access_restricted",
@@ -431,21 +251,27 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
                 path=urlsplit(response.url).path,
             )
 
+    metadata = {}
+    metadata_read = False
+    fast = IncrementalRows() if variant_sku is None else IncrementalRows(require_all=False)
+    media_routed = False
+    title = f"{market.value} {sku}"
     page.on("response", response_handler)
 
     try:
         if page.is_closed() or not same_product(page.url, market, sku):
-            raise ContractError("DOM: СЃС‚СЂР°РЅРёС†Р° РґСЂСѓРіРѕРіРѕ С‚РѕРІР°СЂР°")
+            raise ContractError('DOM: страница другого товара')
 
-        if market == Marketplace.WB:
-            await select_wb_all(page)
+        title = await page.title() or title
+        if blocked:
+            reason = f"http_{blocked[-1]}"
         else:
-            anchor = page.locator("#comments")
-
-            if await anchor.count() == 1:
-                await anchor.evaluate(
-                    "(element) => element.scrollIntoView()"
-                )
+            if challenge_visible_title(await page.title()) or await page.locator('iframe[src*="captcha"]:visible').count():
+                raise ContractError('WB: verification page; collection stopped')
+            if variant_sku is None:
+                await select_wb_all(page)
+            await page.route(MEDIA_URL, skip_attachment)
+            media_routed = True
 
         for step in range(cfg["max_iterations"]):
             if blocked:
@@ -464,18 +290,28 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
                 reason = "different_product"
                 break
 
-            html = await page.content()
-
-            if len(html.encode("utf-8")) > cfg["max_html_bytes"]:
-                reason = "html_size_limit"
+            tick = time.perf_counter()
+            if challenge_visible_title(await page.title()) or await page.locator('iframe[src*="captcha"]:visible').count():
+                reason = "challenge_detected"
                 break
-
-            current, current_scope, info = await asyncio.to_thread(
-                parse_page,
-                html,
-                market,
-                sku,
-            )
+            if not metadata_read:
+                metadata_read = True
+                html = await page.content()
+                if len(html.encode("utf-8")) <= cfg["max_html_bytes"]:
+                    metadata = await asyncio.to_thread(product_metadata, html, sku)
+                transport.trace("wb_metadata_read", bytes=len(html.encode("utf-8")),
+                                elapsed_ms=round((time.perf_counter() - tick) * 1000))
+                tick = time.perf_counter()
+            variant_filter = selector(variant_sku) + ACTIVE if variant_sku is not None else None
+            if variant_filter and await page.locator(variant_filter).count() != 1:
+                reason = "scope_changed"
+                break
+            current, current_scope, info = await asyncio.wait_for(fast.read(page), timeout=5)
+            if variant_filter and await page.locator(variant_filter).count() != 1:
+                reason = "scope_changed"
+                break
+            extract_ms = round((time.perf_counter() - tick) * 1000)
+            merge_started = time.perf_counter()
 
             if blocked:
                 reason = f"http_{blocked[-1]}"
@@ -503,12 +339,16 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
                 new_count=new_count,
                 scope=scope,
                 diagnostics=info,
+                extract_ms=extract_ms,
+                merge_ms=round((time.perf_counter() - merge_started) * 1000),
             )
 
             transport.progress(
-            f"DOM: получено {len(rows)}/{limit} отзывов")
+                f"DOM: получено {len(rows)} отзывов" if limit is None
+                else f"DOM: получено {len(rows)}/{limit} отзывов"
+            )
 
-            if len(rows) >= limit:
+            if limit is not None and (len(rows) >= limit):
                 reason = "requested_limit"
                 break
 
@@ -516,7 +356,7 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
 
             if new_count > 0:
                 stagnant = 0
-            elif position == last_position:
+            elif fast is not None or position == last_position:
                 stagnant += 1
 
             last_position = position
@@ -529,48 +369,46 @@ async def collect_rendered(page, transport, market, sku, limit, cfg):
                 reason = f"http_{blocked[-1]}"
                 break
 
-            # Scroll to the end of the currently loaded WB list.
-            if market == Marketplace.WB and rows:
-                items = page.locator(ITEM)
+            _, scroll_ms, wait_ms = await scroll_wait(page, cfg, fast.count, transport.cfg.min_interval_seconds)
+            transport.trace("wb_scroll_wait", iteration=step + 1, scroll_ms=scroll_ms, wait_ms=wait_ms)
 
-                if await items.count():
-                    await items.last.scroll_into_view_if_needed(
-                        timeout=10000
-                    )
-
-            if blocked:
-                reason = f"http_{blocked[-1]}"
-                break
-
-            await page.evaluate(
-                "(pixels) => window.scrollBy(0, pixels)",
-                cfg["step_pixels"],
-            )
-
-            await asyncio.sleep(cfg["interval_seconds"])
-
-        title = (
-            await page.title()
-            if not page.is_closed()
-            else f"{market.value} {sku}"
+    except (PlaywrightError, ContractError, TimeoutError) as exc:
+        if not rows:
+            raise
+        reason = f"http_{blocked[-1]}" if blocked else (
+            "contract_unconfirmed" if isinstance(exc, ContractError) else "browser_error"
         )
-
-        return {
-            "schema_version": 1,
-            "marketplace": market.value,
-            "page_sku": sku,
-            "scope": scope,
-            "title": title or f"{market.value} {sku}",
-            "observed_at": datetime.now(UTC).isoformat(),
-            "coverage_confirmed": False,
-            "stop_reason": reason,
-            "count": len(rows),
-            "diagnostics": info,
-            "reviews": rows,
-        }
-
     finally:
         page.remove_listener("response", response_handler)
+        if fast is not None and not page.is_closed():
+            try:
+                await page.evaluate(STOP_JS)
+                if media_routed:
+                    await page.unroute(MEDIA_URL, skip_attachment)
+            except PlaywrightError:
+                pass
+
+    if network is not None and fast is not None and not blocked and reason not in ("challenge_detected", "list_changed", "scope_changed", "contract_unconfirmed", "browser_error"):
+        network.enrich(rows, fast.ids)
+    if blocked:
+        reason = f"http_{blocked[-1]}"
+    return {
+        "schema_version": 1,
+        "marketplace": market.value,
+        "page_sku": sku,
+        "scope": scope,
+        "title": metadata.get("title") or title or f"{market.value} {sku}",
+        "product_metadata": metadata,
+        "observation_version": 4,
+        "sort_policy": "page_default",
+        "observed_at": datetime.now(UTC).isoformat(),
+        "coverage_confirmed": False,
+        "stop_reason": reason,
+        "count": len(rows),
+        "diagnostics": info,
+        "reviews": rows,
+    }
+
 
 
 def save_snapshot(root, snapshot):
@@ -603,14 +441,18 @@ async def collect_pool(
     limit,
     progress,
     challenge_budget=None,
+    *, prepare=None, visible=None,
 ):
     dom_cfg = load_dom_config(root)
 
-    if not 1 <= limit <= dom_cfg["max_reviews"]:
-        raise LiveError("Р›РёРјРёС‚ DOM-СЃР±РѕСЂР° РІС‹С…РѕРґРёС‚ Р·Р° РїСЂРµРґРµР»С‹ РєРѕРЅС„РёРіСѓСЂР°С†РёРё")
+    if limit is not None and limit < 1:
+        raise LiveError('Лимит DOM-сбора должен быть положительным')
+    requested_limit = limit
+    if limit is not None:
+        limit = min(limit, dom_cfg['max_reviews'])
 
     if not cfg.browser_enabled:
-        raise LiveError("Р‘СЂР°СѓР·РµСЂРЅС‹Р№ С‚СЂР°РЅСЃРїРѕСЂС‚ РѕС‚РєР»СЋС‡С‘РЅ")
+        raise LiveError('Браузерный транспорт отключён')
 
     os.environ.setdefault(
         "PLAYWRIGHT_BROWSERS_PATH",
@@ -618,6 +460,9 @@ async def collect_pool(
     )
 
     url = storefront_url(market, sku, value)
+    entry_url = None
+    if wb_feedback_path(value, sku) is None:
+        entry_url = "https://www.wildberries.ru" + product_path(market, sku)
 
     transport = Transport(
         cfg,
@@ -627,6 +472,14 @@ async def collect_pool(
         root=root,
     )
 
+    network = NetworkObserver(cfg, transport.trace) if market == Marketplace.WB else None
+
+    async def ready(page):
+        # A recovered HTTP 200 can arrive before WB finishes rendering its reviews.
+        return (await page.evaluate("document.readyState") in ("interactive", "complete")
+                and (await page.locator(ITEM).first.is_visible()
+                     or (prepare is not None and await page.locator(SWATCH).first.is_visible())))
+
     async def fallback(page):
         return await collect_rendered(
             page,
@@ -635,16 +488,42 @@ async def collect_pool(
             sku,
             limit,
             dom_cfg,
+            network=network,
         )
+
+    async def interactive(page, guard):
+        nonlocal requested_limit, limit
+        variant, requested_limit = await prepare(page, guard)
+        limit = min(requested_limit, dom_cfg['max_reviews']) if requested_limit is not None else None
+        guard()
+        if not same_product(page.url, market, sku):
+            raise ContractError("WB: открыта страница другого товара.")
+        snapshot = await collect_rendered(
+            page, transport, market, sku, limit, dom_cfg, network=network,
+            variant_sku=variant.sku if variant else None,
+        )
+        snapshot["selected_variant"] = variant.title if variant else "Все"
+        snapshot["variant_sku"] = variant.sku if variant else None
+        if variant:
+            snapshot["product_metadata"] = (snapshot.get("product_metadata") or {}) | {"image_url": variant.image}
+        return snapshot
 
     try:
         snapshot = await transport.browser(
             url,
             lambda _: False,
+            entry_url=entry_url,
             dom_fallback=fallback,
+            **({"dom_session": interactive} if prepare is not None else {}),
+            **({"visible": visible} if visible is not None else {}),
+            **({"dom_ready": ready, "wb_observer": network} if network is not None else {}),
         )
 
+        if requested_limit is not None and limit < requested_limit and snapshot.get('stop_reason') == 'requested_limit':
+            snapshot['stop_reason'] = 'configured_limit'
+        save_started = time.perf_counter()
         path = save_snapshot(root, snapshot)
+        transport.trace("dom_snapshot_write", elapsed_ms=round((time.perf_counter() - save_started) * 1000))
 
         transport.trace(
             "dom_pool_saved",
@@ -680,12 +559,14 @@ async def get_snapshot(
     settings,
     progress,
     challenge_budget=None,
+    *, visible=None,
 ):
     cache = snapshot_cache(root, market, sku, limit)
     mode = settings.cache.default_mode
     offline = mode in (CacheMode.OFFLINE, CacheMode.REANALYZE)
+    expected_version = 4
 
-    if cache.is_file() and mode != CacheMode.REFRESH:
+    if (cache.is_file() and mode != CacheMode.REFRESH) and (limit is not None or offline):
         age = time.time() - cache.stat().st_mtime
         ttl = settings.cache.reviews_ttl_hours * 3600
 
@@ -698,6 +579,9 @@ async def get_snapshot(
             if (
                 isinstance(snapshot, dict)
                 and snapshot.get("schema_version") == 1
+                and (
+                    offline or snapshot.get("observation_version") == expected_version
+                )
                 and snapshot.get("marketplace") == market.value
                 and snapshot.get("page_sku") == sku
                 and snapshot.get("count", 0) > 0
@@ -707,11 +591,23 @@ async def get_snapshot(
                     in ("requested_limit", "no_growth")
                 )
             ):
-                progress("DOM: Р»РѕРєР°Р»СЊРЅС‹Р№ РєСЌС€")
+                if snapshot.get("observation_version") not in (3, 4):
+                    # Old negative results may be false negatives. Offline cannot reconstruct media.
+                    for row in snapshot.get("reviews", []):
+                        if row.get("has_photo") is False:
+                            row["has_photo"] = None
+                    progress('DOM: старый кэш; отсутствие фото не подтверждено')
+                progress('DOM: локальный кэш')
                 return snapshot
 
+    if market == Marketplace.WB and limit is not None and mode != CacheMode.REFRESH:
+        cached = larger_cache(root, sku, limit, settings.cache.reviews_ttl_hours * 3600, offline=offline)
+        if cached is not None:
+            progress('DOM: подходящая большая выборка из локального кэша')
+            return cached
+
     if offline:
-        raise LiveError("Offline: DOM-РІС‹Р±РѕСЂРєР° РѕС‚СЃСѓС‚СЃС‚РІСѓРµС‚")
+        raise LiveError('Offline: DOM-выборка отсутствует')
 
     snapshot = await collect_pool(
         root,
@@ -722,6 +618,7 @@ async def get_snapshot(
         limit,
         progress,
         challenge_budget,
+        **({"visible": visible} if visible is not None else {}),
     )
 
     if snapshot["count"]:
@@ -737,7 +634,7 @@ def digest(value):
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def revision_from_row(row, card, variant, version):
+def revision_from_row(row, card, variant, version, observed=None):
     original = row.get("text")
 
     normalized = (
@@ -763,6 +660,9 @@ def revision_from_row(row, card, variant, version):
 
         except ValueError:
             pass
+
+    if published is None and observed is not None:
+        published = visible_day(row.get("date_display"), observed)
 
     return ReviewRevision(
         review_id=uuid4(),
@@ -794,39 +694,45 @@ async def analyze_dom_request(
     sku,
     progress,
     challenge_budget=None,
+    *, absa_runtime=None,
 ):
-    from reviewlens.ui.service import CardView, DesktopResult
-
+    collection_start = time.perf_counter()
     snapshot = await get_snapshot(
         root,
         cfg,
         market,
         sku,
         request.value,
-        request.review_limit,
+        (None if request.all_reviews else request.review_limit),
         settings,
         progress,
         challenge_budget,
+        **({"visible": lambda: False} if not request.show_browser else {}),
     )
+    return await analyze_dom_snapshot(root, request, settings, market, sku, progress,
+                                      snapshot, time.perf_counter() - collection_start, absa_runtime=absa_runtime)
 
+
+async def analyze_dom_snapshot(root, request, settings, market, sku, progress, snapshot, collection_seconds, *, absa_runtime=None):
+    from reviewlens.ui.service import CardView, DesktopResult
+
+    absa = AbsaService(root, absa_runtime)
+    analysis_start = time.perf_counter()
     if not snapshot["count"]:
         raise ContractError(
-            "DOM: РѕР±С‹С‡РЅС‹Рµ РѕС‚Р·С‹РІС‹ РЅРµ СЂР°СЃРїРѕР·РЅР°РЅС‹. "
-            "РЎРј. var/diagnostics/dom-pools/"
+            'DOM: обычные отзывы не распознаны. '
+            "См. var/diagnostics/dom-pools/"
         )
 
-    group_name = (
-        "РћР±С‰РёР№ РїСѓР» РѕС‚Р·С‹РІРѕРІ WB"
-        if market == Marketplace.WB
-        else "РџРѕРґС‚РІРµСЂР¶РґС‘РЅРЅС‹Р№ РІР°СЂРёР°РЅС‚ Ozon"
-    )
+    selected_variant = snapshot.get("selected_variant", "Все")
+    group_name = selected_variant if snapshot.get("variant_sku") else 'Общий пул отзывов WB'
 
     card = Card(
         CardIdentity(
             market,
-            f"dom:pool:{market.value}:{sku}",
+            f"dom:pool:{market.value}:{snapshot.get('variant_sku') or sku}",
         ),
-        snapshot["title"] + " вЂ” " + group_name,
+        snapshot["title"] + " — " + group_name,
         storefront_url(market, sku, request.value),
         identity_kind=IdentityKind.PROVISIONAL,
     )
@@ -837,7 +743,7 @@ async def analyze_dom_request(
         external_variant_id=f"dom:group:{market.value}:{sku}",
         card_id=card.id,
         title=group_name,
-        brand="РџСѓР» РєР°СЂС‚РѕС‡РєРё",
+        brand='Пул карточки',
         model_name=group_name,
     )
 
@@ -847,6 +753,7 @@ async def analyze_dom_request(
             card,
             variant,
             settings.app.normalization_version,
+            datetime.fromisoformat(snapshot["observed_at"]),
         )
         for row in snapshot["reviews"]
     )
@@ -855,25 +762,31 @@ async def analyze_dom_request(
         EmbeddingService(
             root,
             settings,
-            checkpoint=lambda: progress("РЎРµРјР°РЅС‚РёС‡РµСЃРєРёР№ Р°РЅР°Р»РёР·вЂ¦"),
+            checkpoint=lambda: progress('Семантический анализ…'),
         )
         if settings.semantic.enabled
         else None
     )
 
-    progress("РђРЅР°Р»РёР· DOM-РІС‹Р±РѕСЂРєРёвЂ¦")
+    progress('Анализ DOM-выборки…')
 
+    evidence = {}
     result = await asyncio.to_thread(
         analyze_card,
         card,
         (variant,),
         revisions,
-        settings,
+        scoring_settings(settings, len(revisions), request.all_reviews),
         exhausted=False,
         min_reviews=settings.collection.limits.default_min_reviews,
-        embeddings=embeddings,
+        embeddings=embeddings, evidence=evidence,
     )
 
+    decisions = {}
+    content = await analyze_model_content(absa, revisions, progress=progress, evidence=evidence, decisions=decisions)
+    temporal = await asyncio.to_thread(observed_temporal, card, (variant,), revisions, settings,
+                                       requested=request.all_reviews, complete=False, evidence=evidence)
+    analysis_seconds = time.perf_counter() - analysis_start
     view = CardView(
         card.title,
         len(revisions),
@@ -883,12 +796,26 @@ async def analyze_dom_request(
         source="playwright-dom",
         stop_reason=snapshot["stop_reason"],
         collected_at=snapshot["observed_at"],
+        content_metrics=content, review_evidence=evidence, product_sku=snapshot.get("variant_sku") or sku,
+        review_model_decisions=decisions,
+        all_reviews=request.all_reviews,
+        temporal_observations=temporal,
+        dated_reviews=sum(r.published_at is not None for r in revisions),
+        photo_known=sum(r.has_photo is not None for r in revisions),
+        short_text_max_tokens=settings.analysis.short_text_max_tokens,
+        target_sample_size=settings.scoring.target_sample_size,
+        image_online=settings.cache.default_mode not in (CacheMode.OFFLINE, CacheMode.REANALYZE),
+        product_metadata=snapshot.get("product_metadata") or {"title": snapshot["title"]},
+        collection_seconds=collection_seconds,
+        analysis_seconds=analysis_seconds,
+        selected_variant=selected_variant,
+        selected_variant_sku=snapshot.get("variant_sku"),
     )
 
     warning = (
-        "DOM-РІС‹Р±РѕСЂРєР°; РїРѕР»РЅРѕС‚Р° РЅРµ РїРѕРґС‚РІРµСЂР¶РґРµРЅР°. "
-        "РћРґРЅР° Р»РѕРіРёС‡РµСЃРєР°СЏ РіСЂСѓРїРїР°, Р° РЅРµ РѕРґРёРЅ С„РёР·РёС‡РµСЃРєРёР№ РІР°СЂРёР°РЅС‚. "
-        "РќРµРґРѕСЃС‚СѓРїРЅС‹Рµ РїСЂРёР·РЅР°РєРё РёСЃРєР»СЋС‡РµРЅС‹ РёР· Р°РЅР°Р»РёР·Р°."
+        'DOM-выборка; полнота не подтверждена. '
+        'Одна логическая группа, а не один физический вариант. '
+        'Недоступные признаки исключены из анализа.'
     )
 
     return DesktopResult(
@@ -897,13 +824,19 @@ async def analyze_dom_request(
         (view,),
         source="live",
         warning=warning,
-        partial=True,
+        partial=not collection_complete(
+            count=len(revisions), limit=request.review_limit, all_reviews=request.all_reviews,
+            exhausted=snapshot.get("coverage_confirmed") is True,
+            reason=snapshot["stop_reason"],
+        ),
+        collection_seconds=collection_seconds,
+        analysis_seconds=analysis_seconds,
     )
 
 
 async def probe_dom(root, cfg, market, sku, value, limit, settings):
     if not 1 <= limit <= settings.collection.limits.max_reviews:
-        raise LiveError("РќРµРєРѕСЂСЂРµРєС‚РЅС‹Р№ Р»РёРјРёС‚ РѕС‚Р·С‹РІРѕРІ")
+        raise LiveError('Некорректный лимит отзывов')
 
     snapshot = await get_snapshot(
         root,
@@ -926,8 +859,8 @@ async def probe_dom(root, cfg, market, sku, value, limit, settings):
 
     if not snapshot["count"]:
         raise ContractError(
-            "DOM: РѕР±С‹С‡РЅС‹Рµ РѕС‚Р·С‹РІС‹ РЅРµ СЂР°СЃРїРѕР·РЅР°РЅС‹; "
-            "РґРёР°РіРЅРѕСЃС‚РёС‡РµСЃРєРёР№ СЃРЅРёРјРѕРє СЃРѕС…СЂР°РЅС‘РЅ"
+            'DOM: обычные отзывы не распознаны; '
+            'диагностический снимок сохранён'
         )
 
     print("LIVE DOM PROBE OK")
@@ -935,7 +868,7 @@ async def probe_dom(root, cfg, market, sku, value, limit, settings):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--market", choices=("wb", "ozon"), required=True)
+    parser.add_argument("--market", choices=("wb",), required=True)
     parser.add_argument("--sku", type=int, required=True)
     parser.add_argument("--html", type=Path, required=True)
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -981,5 +914,3 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-# ReviewLens stage 10.7

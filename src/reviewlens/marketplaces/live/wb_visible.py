@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from bs4 import BeautifulSoup
 
+from reviewlens.marketplaces.live.observations import visible_photo
+
 ITEM = '[data-testid="feedbacks-list-item"]'
 MAX_HTML_BYTES = 16_000_000
 MAX_ROWS = 1000
@@ -66,6 +68,7 @@ def parse_visible_html(html: str, *, page_sku: int | None = None) -> dict:
             "review_id": None,
             "review_sku": None,
             "rating": next(iter(ratings)) if len(ratings) == 1 else None,
+            "has_photo": visible_photo(node),
             "date_display": _text(node, '[class*="itemDateWrapper--"]'),
             "color_display": _text(node, '[class*="colorText--"]'),
             "variant_params_display": params,
@@ -136,5 +139,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-# ReviewLens 10.6: visible WB review observations

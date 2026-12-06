@@ -86,7 +86,7 @@ def _weighted_median(freq: Counter[int | float]) -> float:
 
 def extract_features(
     revisions: tuple[ReviewRevision, ...], cfg: AnalysisConfig, *, exhausted: bool,
-    burst_threshold: float,
+    burst_threshold: float, members=None,
 ) -> dict[str, Feature]:
     text_rows = {i: r.text_lexical.strip() for i, r in enumerate(revisions) if r.text_lexical}
     text_rows = {i: t for i, t in text_rows.items() if t}
@@ -112,6 +112,18 @@ def extract_features(
         "burst_strength": Feature(None), "burst_ratio": Feature(None),
         "duplicate_burst_ratio": Feature(None),
     }
+    if members is not None:
+        indices = {
+            'exact_duplicate_ratio': exact,
+            'near_duplicate_ratio': near - exact,
+            'short_review_ratio': {i for i, t in text_rows.items() if len(t.split()) <= cfg.short_text_max_tokens},
+            'five_star_ratio': {i for i, r in enumerate(revisions) if r.rating == 5},
+            'photo_ratio': {i for i, r in enumerate(revisions) if r.has_photo is True},
+            'repeat_author_ratio': {i for i, r in enumerate(revisions) if r.author_key and repeats[r.author_key] > 1},
+        }
+        for key, ids in indices.items():
+            if result[key].value is not None:
+                members[key] = tuple(revisions[i] for i in sorted(ids))
     # Temporal evidence: robust baseline with zero-review days, excluding edges.
     if exhausted and revisions and all(r.published_at is not None for r in revisions):
         tz = ZoneInfo(cfg.timezone)
@@ -138,4 +150,8 @@ def extract_features(
                           burst_ratio=ratio(len(burst), len(eligible)),
                           duplicate_burst_ratio=ratio(len(burst & (exact | near)), len(informative_inside)
                                                       if len(informative_inside) >= 2 else 0))
+            if members is not None:
+                members['burst_ratio'] = tuple(revisions[i] for i in sorted(burst))
+                if result['duplicate_burst_ratio'].value is not None:
+                    members['duplicate_burst_ratio'] = tuple(revisions[i] for i in sorted(burst & (exact | near)))
     return result

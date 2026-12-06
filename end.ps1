@@ -11,7 +11,7 @@ param(
 $ErrorActionPreference = 'Stop'
 function Invoke-Checked {
     param([string]$Exe, [string[]]$Arguments)
-    & $Exe @Arguments
+    if ($Exe -eq 'git') { & git --no-pager @Arguments } else { & $Exe @Arguments }
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed (exit $LASTEXITCODE)." }
 }
 function Get-GitPaths {
@@ -28,8 +28,8 @@ function Assert-SafePaths {
         # Only template environment files are allowed, anywhere in the tree.
         if (($p -match '(^|/)\.env($|\.)' -and $p -notmatch '\.example$') -or
             $p -match '(^|/)(var|\.venv|__pycache__|\.pytest_cache|\.mypy_cache|\.ruff_cache|htmlcov)(/|$)' -or
-            $p -match '^config/.*\.(yaml|yml)$' -or
-            $p -match '^(compose\.ya?ml|alembic\.ini|\.vscode/(settings|launch)\.json)$' -or
+            $p -match '^config/.*\.(yaml|yml|json)$' -or
+            $p -match '^(compose\.ya?ml|\.vscode/(settings|launch)\.json)$' -or
             $p -match '\.(pem|key|pfx|p12|dump|log|pyc|sqlite|sqlite3|db|sql\.gz)$') {
             throw "Protected path detected: $path. Fix Git tracking/ignore rules before committing."
         }
@@ -50,8 +50,11 @@ try {
         if ($LASTEXITCODE -ne 0 -or (Resolve-Path -LiteralPath $top).Path -ne $Root) { throw 'ReviewLens must be the Git repository root.' }
         $branch = & git symbolic-ref --quiet --short HEAD
         if ($LASTEXITCODE -ne 0 -or -not $branch) { throw 'Detached HEAD: select a branch first.' }
-        # Check tracked and nonignored untracked files before staging anything.
-        Assert-SafePaths @(Get-GitPaths @('ls-files','--cached','--others','--exclude-standard'))
+        # Existing ignored tracked files must be reviewed before staging.
+        $ignoredTracked = @(Get-GitPaths @('ls-files','-ci','--exclude-standard') | Where-Object { Test-Path -LiteralPath $_ })
+        if ($ignoredTracked.Count -gt 0) { throw ('Ignored tracked paths must be reviewed: ' + ($ignoredTracked -join ', ')) }
+        $candidatePaths = @(Get-GitPaths @('ls-files','--cached','--others','--exclude-standard') | Where-Object { Test-Path -LiteralPath $_ })
+        Assert-SafePaths $candidatePaths
         $status = @(Get-GitPaths @('status','--porcelain'))
         if ($status.Count -gt 0) {
             Invoke-Checked 'git' @('status','--short')

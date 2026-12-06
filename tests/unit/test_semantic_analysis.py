@@ -104,4 +104,11 @@ async def test_desktop_semantic_integration(config_root: Path, monkeypatch: pyte
     assert group.features["semantic_cluster_ratio"].value == 1
     assert empty_group.features["semantic_cluster_ratio"].value is None
     assert group.score == pytest.approx(100 * 0.85 / 0.95)
-    assert len(fake.calls) == 1
+    # Topic prototypes are also encoded; the repeated review must still be encoded once.
+    from reviewlens.ui.content_metrics import _TOPICS
+
+    anchors = [phrase for positive, negative in _TOPICS for phrase in (*positive, *negative)]
+    review = "Synthetic repeated review pattern for analysis testing only"
+    assert fake.calls.count(review) == 1
+    assert sorted(fake.calls) == sorted({review, *anchors})
+    assert result.cards[0].content_metrics.method == "rules_and_embeddings"
