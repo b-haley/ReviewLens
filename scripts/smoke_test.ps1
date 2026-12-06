@@ -1,4 +1,4 @@
-# Stage 1 local smoke test. Later stages extend this script.
+# Local configuration and unit-test smoke check.
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 $python = Join-Path $Root '.venv/Scripts/python.exe'

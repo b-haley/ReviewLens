@@ -12,6 +12,21 @@ metadata = sa.MetaData(naming_convention={
 
 mapper_registry = registry(metadata=metadata)
 
+review_feedback = sa.Table(
+    "review_feedback", metadata,
+    sa.Column("id", sa.Uuid(), primary_key=True),
+    sa.Column("revision_id", sa.Uuid(), nullable=False),
+    sa.Column("product_sku", sa.BigInteger(), nullable=False, index=True),
+    sa.Column("review_text", sa.Text(), nullable=False),
+    sa.Column("model_version", sa.Text(), nullable=False),
+    sa.Column("rejected_metric", sa.Text(), nullable=False),
+    sa.Column("model_labels", postgresql.JSONB(), nullable=False),
+    sa.Column("uncertain_heads", postgresql.JSONB(), nullable=False),
+    sa.Column("user_labels", postgresql.JSONB(), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    sa.CheckConstraint("product_sku > 0", name="product_sku_positive"),
+)
+
 cards = sa.Table(
     'cards', metadata,
     sa.Column("id", sa.Uuid(), primary_key=True),
@@ -32,7 +47,7 @@ cards = sa.Table(
     sa.Column("last_metadata_fetch_at", sa.DateTime(timezone=True), nullable=True),
     sa.UniqueConstraint('marketplace', 'external_card_id'),
     sa.UniqueConstraint('id', 'marketplace'),
-    sa.CheckConstraint("marketplace IN ('wb', 'ozon')", name='marketplace_valid'),
+    sa.CheckConstraint("marketplace = 'wb'", name='marketplace_valid'),
     sa.CheckConstraint('source_rating BETWEEN 0 AND 5', name='source_rating_valid'),
     sa.CheckConstraint('source_review_count >= 0', name='source_count_valid'),
 )
@@ -177,7 +192,7 @@ discovery_cache = sa.Table(
     sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("exhausted", sa.Boolean(), nullable=False),
     sa.UniqueConstraint('cache_key'),
-    sa.CheckConstraint("marketplace IN ('wb', 'ozon')", name='marketplace_valid'),
+    sa.CheckConstraint("marketplace = 'wb'", name='marketplace_valid'),
 )
 
 discovery_cache_items = sa.Table(

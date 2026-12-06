@@ -42,7 +42,9 @@ def smoke(root: Annotated[Path, typer.Option("--root")] = Path("."),
     from reviewlens.storage.smoke import smoke_database
 
     try:
-        asyncio.run(smoke_database(root, "test" if test else "main"))
+        asyncio.run(
+    smoke_database(root, "test" if test else "main"),
+    loop_factory=asyncio.SelectorEventLoop,)
     except ConfigurationError as exc:
         typer.echo(f"CONFIG ERROR: {exc}", err=True)
         raise typer.Exit(2) from None

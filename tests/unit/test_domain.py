@@ -32,7 +32,7 @@ def test_job_limits() -> None:
     with pytest.raises(DomainError):
         replace(spec, min_reviews=201).validate(limits)
     with pytest.raises(DomainError):
-        replace(spec, marketplaces=(Marketplace.WB, Marketplace.OZON),
+        replace(spec, marketplaces=(Marketplace.WB, Marketplace.WB),
                 input_type=InputType.PRODUCT_URL).validate(limits)
 
 
@@ -52,7 +52,7 @@ def test_group_membership() -> None:
     group = ProductGroup(card.id, uuid4(), "model", (variant.id,), GroupingStatus.CONFIRMED, 1)
     group.validate_membership(card, (variant,))
     with pytest.raises(DomainError):
-        group.validate_membership(card, (replace(variant, marketplace=Marketplace.OZON),))
+        group.validate_membership(card, (replace(variant, card_id=uuid4()),))
 
 
 def test_review_rating_and_snapshot_uniqueness() -> None:

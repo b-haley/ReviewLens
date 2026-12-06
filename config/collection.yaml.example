@@ -5,7 +5,7 @@ limits:
   max_reviews: 5000
   default_min_reviews: 30
 concurrency:
-  max_marketplaces: 2
+  max_marketplaces: 1
   max_cards_per_marketplace: 2
 pagination:
   max_pages_per_scope: 100

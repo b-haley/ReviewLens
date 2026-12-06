@@ -47,7 +47,7 @@ async def smoke_database(root: Path, target: Target = "main") -> None:
             if target == "test":
                 require(role.db.endswith("_test"), "Refusing tests outside test database")
             version = (await session.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-            require(version == "0002_collection_cache", "Unexpected database migration revision")
+            require(version in ("0002_collection_cache", "0003_wb_only"), "Unexpected database migration revision")
             similarity = (await session.execute(text(
                 "SELECT CAST(:a AS vector) <=> CAST(:b AS vector)"
             ), {"a": "[1,0,0]", "b": "[1,0,0]"})).scalar_one()

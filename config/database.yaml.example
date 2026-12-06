@@ -1,9 +1,9 @@
 host: 127.0.0.1
-port: 5432
+port: 15432
 name: reviewlens
 user: reviewlens_app
 migration_user: reviewlens_migrate
-test_port: 5433
+test_port: 15433
 test_name: reviewlens_test
 test_user: reviewlens_test_app
 test_migration_user: reviewlens_test_migrate

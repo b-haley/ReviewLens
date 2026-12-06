@@ -14,7 +14,7 @@ _FILES = {
     "app": "app.yaml", "database": "database.yaml", "cache": "cache.yaml",
     "collection": "collection.yaml", "grouping": "grouping.yaml", "analysis": "analysis.yaml",
     "scoring": "scoring.yaml", "semantic": "models.yaml", "logging": "logging.yaml",
-    "wb": "marketplaces/wb.yaml", "ozon": "marketplaces/ozon.yaml",
+    "wb": "marketplaces/wb.yaml",
 }
 
 

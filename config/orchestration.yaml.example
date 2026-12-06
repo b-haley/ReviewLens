@@ -1,0 +1,2 @@
+# Includes pending, running and finished tasks retained in the current session.
+max_session_tasks: 100

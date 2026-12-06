@@ -3,7 +3,6 @@ from enum import StrEnum
 
 class Marketplace(StrEnum):
     WB = "wb"
-    OZON = "ozon"
 
 
 class InputType(StrEnum):

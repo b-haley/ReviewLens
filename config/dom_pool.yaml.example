@@ -1,0 +1,8 @@
+# DOM collection settings
+step_pixels: 800
+interval_seconds: 1.5
+max_iterations: 200
+max_stagnant_iterations: 5
+max_seconds: 180
+max_reviews: 1000
+max_html_bytes: 16000000

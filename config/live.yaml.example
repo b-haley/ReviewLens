@@ -1,0 +1,23 @@
+# Experimental storefront contracts, not official stable APIs.
+# Server restrictions still apply.
+browser_enabled: true
+# Default: real data, never silently use fixtures.
+min_interval_seconds: 1.0
+timeout_seconds: 30
+max_retries: 2
+max_captcha_presentations: 3
+captcha_timeout_seconds: 300
+browser_observe_seconds: 20
+max_response_bytes: 16000000
+wb_search_url: https://search.wb.ru/exactmatch/ru/common/v18/search
+wb_reviews_url: https://feedbacks1.wb.ru/feedbacks/v1/{pool}
+# Regional parameters affect the search result and are not anti-bot settings.
+wb_params:
+  curr: rub
+  appType: 1
+  dest: -1257786
+  spp: 30
+  lang: ru
+
+# Default transport: auto / http / browser. Access restrictions still apply.
+source_mode: auto

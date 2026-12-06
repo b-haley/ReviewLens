@@ -1,0 +1,12 @@
+{"id":"r01","source":"synthetic","product_id":"p01","text":"Мне нравится материал","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r02","source":"synthetic","product_id":"p01","text":"Упаковка целая, всё хорошо","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r03","source":"synthetic","product_id":"p02","text":"УПАКОВКА ЦЕЛАЯ! Всё хорошо.","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r04","source":"synthetic","product_id":"p03","text":"Молния заедает","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r05","source":"synthetic","product_id":"p04","text":"Цена устраивает","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r06","source":"synthetic","product_id":"p05","text":"Пахнет краской","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r07","source":"synthetic","product_id":"p06","text":"Доставили быстро","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r08","source":"synthetic","product_id":"p07","text":"Брак на шве","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r09","source":"synthetic","product_id":"p08","text":"Мягкая ткань","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r10","source":"synthetic","product_id":"p09","text":"Подошло по размеру","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r11","source":"synthetic","product_id":"p10","text":"Нужен другой цвет","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}
+{"id":"r12","source":"synthetic","product_id":"p11","text":"Все пуговицы на месте","metadata":{"schema_version":"1.0","annotation_method":"unannotated","human_verified":false}}

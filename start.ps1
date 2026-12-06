@@ -23,7 +23,7 @@ function Test-DockerReady {
 $Root = (Resolve-Path -LiteralPath $Root).Path
 Set-Location -LiteralPath $Root
 foreach ($file in @('pyproject.toml','compose.yaml','.env','src/reviewlens/cli/database.py','.venv/Scripts/python.exe')) {
-    if (-not (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf)) { throw "Missing $file. Complete stages 1 and 2 first." }
+    if (-not (Test-Path -LiteralPath (Join-Path $Root $file) -PathType Leaf)) { throw "Missing $file. Run scripts/setup.ps1 and prepare the local environment first." }
 }
 $python = Join-Path $Root '.venv/Scripts/python.exe'
 foreach ($exe in @('docker','git')) { Get-Command $exe -ErrorAction Stop | Out-Null }
