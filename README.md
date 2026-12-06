@@ -67,44 +67,34 @@ ReviewLens-ABSA — специализированная модель на ос�
 
 ## Локальный запуск
 
-Основная целевая среда — Windows, Python 3.12 x64. Понадобятся Git, [uv](https://docs.astral.sh/uv/) и Docker для сценариев с PostgreSQL. Команды выполняются в PowerShell из корня репозитория.
+Для установки на Windows x64 нужны Git, [uv](https://docs.astral.sh/uv/) и запущенный [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/) с Linux-контейнерами. `uv` подбирает Python 3.12. Выполните в PowerShell:
 
 ```powershell
-uv sync --locked --group ui --group dev
-Get-ChildItem config -Recurse -Filter '*.example' -File | ForEach-Object {
-    $target = $_.FullName -replace '\.example$', ''
-    if (-not (Test-Path -LiteralPath $target)) {
-        Copy-Item -LiteralPath $_.FullName -Destination $target
-    }
-}
-$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) 'var/browser'
-uv run --no-sync python -m playwright install chromium
-uv run --no-sync python -m reviewlens doctor
-uv run --no-sync python -m reviewlens.ui.app
+git clone https://github.com/b-haley/ReviewLens.git
+cd ReviewLens
+.\setup.ps1
 ```
 
-Для опционального MiniLM установите дополнительно группу `semantic`: `uv sync --locked --group ui --group dev --group semantic`. Модель и её настройки подготавливаются отдельно. Для ABSA требуется `.venv-ml` и готовый комплект в `data/models/`; инструкции по обучению, подготовке и выбору версии — в [ml/README.md](ml/README.md). Публичные исходники не содержат локальных весов и наборов данных, поэтому ABSA не будет доступна сразу после клонирования. Статистическая часть не зависит от наличия ABSA; при отсутствии модели тематические показатели явно помечаются недоступными.
+Установщик готовит `.venv`, Chromium, отсутствующие локальные настройки и отдельное CPU-окружение `.venv-ml`. При первом создании `.env` он генерирует шесть независимых паролей для ролей основной и тестовой БД. Затем он проверяет миграции на тестовой БД и применяет их к новой основной БД. Запуск приложения:
+
+```powershell
+.\.venv\Scripts\python.exe -m reviewlens.ui.app
+```
+
+Для тематического анализа положите отдельный архив модели в `artifacts/wb-absa-v4.zip` перед установкой или добавьте `-ModelArchive C:\path\wb-absa-v4.zip`. Установщик проверит контрольные суммы и выполнит пробную классификацию на CPU. Публичный репозиторий содержит исходники, а веса передаются отдельно. При отсутствии весов доступны сбор и статистический анализ. Подробнее о комплекте модели и лицензиях в [ml/README.md](ml/README.md).
 
 ### PostgreSQL
 
-```powershell
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-if (-not (Test-Path compose.yaml)) { Copy-Item compose.yaml.example compose.yaml }
-# Заполните .env: отдельные непустые пароли для трёх ролей каждой используемой БД.
-uv run --no-sync python -m reviewlens db preflight
-docker compose up -d --wait postgres
-uv run --no-sync alembic upgrade head
-uv run --no-sync python -m reviewlens db smoke
-```
-
-Для существующей БД сначала создайте резервную копию и проверьте миграции на тестовой БД. Миграция `0004_review_feedback` нужна для сохранения уточнений пользователя. Docker-тома не удаляются при обычном обновлении.
+`setup.ps1` повторно использует существующие настройки и пароли. Если основная БД уже мигрировалась и ей нужен новый апгрейд, создайте резервную копию и запустите `.\setup.ps1 -MigrateExisting`. Установщик сперва снова проверит тестовую БД. Для БД с таблицами без истории Alembic потребуется вручную установить её состояние. Docker-тома сохраняются при обновлении.
 
 ### Вспомогательные скрипты Windows
 
 | Команда | Назначение |
 |---|---|
-| `./scripts/setup.ps1` | Создать недостающие локальные настройки из шаблонов; существующие не перезаписываются |
-| `./scripts/setup.ps1 -InstallDependencies -InstallBrowser` | Дополнительно установить зависимости по lock-файлу и Chromium |
+| `.\setup.ps1 -Preview` | Показать план установки |
+| `.\setup.ps1 -SkipDatabase -SkipML` | Подготовить интерфейс и Chromium на машине без PostgreSQL и ML |
+| `.\setup.ps1 -WithSemantic` | Дополнительно установить зависимости опционального MiniLM |
+| `.\scripts\setup_ml.ps1 -ModelArchive C:\path\wb-absa-v4.zip` | Установить CPU-окружение и архив модели в существующую копию проекта |
 | `./start.ps1 -NoTestDb` | Запустить локальную инфраструктуру основной БД; миграции выполняются отдельно |
 | `./end.ps1 -NoGit -KeepDockerDesktop` | Остановить контейнеры проекта без Git-операций и остановки Docker Desktop |
 | `./scripts/smoke_test.ps1` | Проверить конфигурацию и модульные тесты |
@@ -116,7 +106,7 @@ uv run --no-sync python -m reviewlens db smoke
 ### Проверки
 
 ```powershell
-uv run --no-sync ruff check src tests migrations ml
+uv run --no-sync ruff check src tests migrations scripts ml
 uv run --no-sync python -m pytest tests/unit -q
 uv run --no-sync python -m reviewlens doctor
 uv run --no-sync python -m reviewlens.ui.app --smoke
@@ -144,6 +134,7 @@ docs/               # техническая документация
 
 | Документ | Назначение |
 |---|---|
+| [Гайд разработчика](CONTRIBUTING.md) | Установка, работа с кодом, тестирование и pull request |
 | [Спецификация](Project.md) | Цели, требования и границы проекта |
 | [Архитектура](docs/ARCHITECTURE.md) | Слои, потоки данных и технические контракты |
 | [Сбор WB](LIVE_COLLECTION.md) | Транспорт, ограничения, кэш и диагностика |

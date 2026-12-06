@@ -2,6 +2,8 @@ from dataclasses import replace
 from pathlib import Path
 from uuid import uuid4
 
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import func, select, text
 
 from reviewlens.cache.checkpoints import Checkpoint
@@ -31,6 +33,7 @@ def require(condition: bool, message: str) -> None:
 
 
 async def smoke_database(root: Path, target: Target = "main") -> None:
+    latest = ScriptDirectory.from_config(Config(str(root / "alembic.ini"))).get_current_head()
     engine = create_database_engine(root, target=target)
     factory = session_factory(engine)
     key = f"smoke-{uuid4()}"
@@ -47,7 +50,7 @@ async def smoke_database(root: Path, target: Target = "main") -> None:
             if target == "test":
                 require(role.db.endswith("_test"), "Refusing tests outside test database")
             version = (await session.execute(text("SELECT version_num FROM alembic_version"))).scalar_one()
-            require(version in ("0002_collection_cache", "0003_wb_only"), "Unexpected database migration revision")
+            require(version == latest, "Unexpected database migration revision")
             similarity = (await session.execute(text(
                 "SELECT CAST(:a AS vector) <=> CAST(:b AS vector)"
             ), {"a": "[1,0,0]", "b": "[1,0,0]"})).scalar_one()

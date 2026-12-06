@@ -1,20 +1,26 @@
 name: Unit checks
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   core:
     runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --group dev
-      - shell: pwsh
+      - name: Install from a clean checkout
+        shell: pwsh
+        run: .\setup.ps1 -SkipDatabase -SkipML
+      - name: Run unit tests and Ruff
+        shell: pwsh
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/var/browser
+          REVIEWLENS_STAGE19_BROWSER_TEST: '1'
         run: |
-          Get-ChildItem config -Recurse -Filter '*.yaml.example' | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination ($_.FullName -replace '\.example$', '')
-          }
-          uv run --no-sync python -m reviewlens doctor
+          .\.venv\Scripts\python.exe -m pytest tests/unit -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync python -m pytest tests/unit -q
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          uv run --no-sync ruff check src tests
+          .\.venv\Scripts\python.exe -m ruff check src tests migrations scripts ml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -12,14 +12,21 @@
 
 ## Локальное окружение Windows
 
-Используйте Python 3.12 x64. `requirements-windows-cpu.txt` фиксирует версии отдельного окружения `.venv-ml`.
+Корневой `setup.ps1` готовит отдельное окружение `.venv-ml` по `requirements-windows-cpu.txt` для Windows x64 и Python 3.12. Для установки или проверки ML в уже подготовленном проекте выполните:
 
 ```powershell
-uv venv --no-project --python .venv/Scripts/python.exe .venv-ml
-uv pip install --python .venv-ml/Scripts/python.exe --no-deps --index-url https://download.pytorch.org/whl/cpu 'torch==2.11.0+cpu'
-uv pip install --python .venv-ml/Scripts/python.exe --no-deps --index-url https://pypi.org/simple -r ml/requirements-windows-cpu.txt
-uv pip check --python .venv-ml/Scripts/python.exe
+.\scripts\setup_ml.ps1 -ModelArchive C:\path\wb-absa-v4.zip
 ```
+
+Архив содержит комплект v4, базовый энкодер с токенизатором, лицензии, паспорт модели и хеши файлов. После проверки он устанавливается в `data/models/wb-absa-v4`. Существующий комплект проверяется на CPU и сохраняется. Чтобы создать отдельный архив из имеющегося комплекта v4:
+
+```powershell
+.venv\Scripts\python.exe -m ml.absa_archive pack data/models/wb-absa-v4 artifacts/wb-absa-v4.zip
+```
+
+Команда выведет SHA-256 архива. Архив рассчитан на локальное некоммерческое использование. Сведения об источниках и лицензиях приведены в [паспорте модели](../docs/MODEL_CARD.md).
+
+### Базовые веса для обучения
 
 Базовый энкодер и быстрый токенизатор берутся из [одной ревизии RuModernBERT-small](https://huggingface.co/deepvk/RuModernBERT-small/tree/cdfe49388e1f5261c69e4b1c8c41fa9e60b9ebef), лицензия Apache 2.0. В текущей установке файлы находятся в `.venv-ml/model`. Чтобы восстановить их после пересоздания окружения, выполните:
 
