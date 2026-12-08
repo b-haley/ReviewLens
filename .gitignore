@@ -157,3 +157,6 @@ Desktop.ini
 
 # Local repository maintenance
 /refine_reviewlens_repository.py
+
+# Local onboarding patch installer
+/stage_onboarding_reviewlens.ps1

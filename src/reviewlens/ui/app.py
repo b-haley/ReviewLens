@@ -39,6 +39,7 @@ from reviewlens.domain.enums import CacheMode, Marketplace, RunStatus
 from reviewlens.domain.exceptions import ConfigurationError
 from reviewlens.marketplaces.live.contracts import LiveError, Product, parse_input
 from reviewlens.marketplaces.live.service import discover_live
+from reviewlens.marketplaces.live.transport import http_498_timer, reset_http_498_timer
 from reviewlens.orchestration.async_cancel import run_cancellable
 from reviewlens.orchestration.scheduler import (
     TERMINAL,
@@ -400,6 +401,21 @@ class MainWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.setTextVisible(False)
         self.input_layout.addWidget(self.status)
+        self.timer_498_view = QWidget()
+        timer_layout = QHBoxLayout(self.timer_498_view)
+        timer_layout.setContentsMargins(0, 0, 0, 0)
+        self.timer_498_label = QLabel()
+        self.timer_498_label.setWordWrap(True)
+        self.timer_498_reset = QPushButton("Сбросить таймер")
+        self.timer_498_reset.clicked.connect(self.reset_498_timer)
+        timer_layout.addWidget(self.timer_498_label, 1)
+        timer_layout.addWidget(self.timer_498_reset)
+        self.input_layout.addWidget(self.timer_498_view)
+        self.timer_498_poll = QTimer(self)
+        self.timer_498_poll.setInterval(250)
+        self.timer_498_poll.timeout.connect(self.refresh_498_timer)
+        self.timer_498_poll.start()
+        self.refresh_498_timer()
         self.input_layout.addWidget(self.progress)
         side_layout.addStretch()
         right = QWidget()
@@ -516,6 +532,22 @@ class MainWindow(QMainWindow):
     def clear_finished(self) -> None:
         self.queue.clear_finished()
         self.refresh_queue()
+
+    @Slot()
+    def refresh_498_timer(self):
+        state = http_498_timer(Marketplace.WB)
+        self.timer_498_view.setVisible(state is not None)
+        if state is not None:
+            seconds, resettable = state
+            self.timer_498_label.setText(f"HTTP 498 · {seconds} с" if resettable else f"HTTP 498 · пауза WB {seconds} с")
+            self.timer_498_reset.setEnabled(resettable)
+            self.timer_498_reset.setToolTip("" if resettable else "Идёт пауза, заданная Wildberries")
+
+    @Slot()
+    def reset_498_timer(self):
+        if reset_http_498_timer(Marketplace.WB):
+            self.status.setText("Локальный таймер HTTP 498 сброшен")
+        self.refresh_498_timer()
 
     def validate_limits(self):
         if not self.all_reviews.isChecked() and not self.reviews.hasAcceptableInput():
@@ -874,27 +906,25 @@ def main() -> int:
             QMessageBox.critical(None, "ReviewLens", "Проверьте конфигурацию и корень проекта.")
         return 1
     if args.smoke:
-        # Explicit Qt shutdown
         from PySide6.QtCore import QCoreApplication, QEvent
+        from shiboken6 import delete, isValid
 
+        print("GUI CONSTRUCTION OK", flush=True)
+        window.variant_timer.stop()
         if not window.close():
             print("GUI CLOSE FAILED", flush=True)
             return 1
-
-        window.deleteLater()
-        QCoreApplication.sendPostedEvents(
-            None, QEvent.Type.DeferredDelete
-        )
-        app.processEvents()
-        QCoreApplication.sendPostedEvents(
-            None, QEvent.Type.DeferredDelete
-        )
-
+        print("GUI CLOSE OK", flush=True)
+        # Delete the widget while QApplication still owns a live Qt runtime.
+        # Do not forcibly destroy QApplication via app.shutdown(): Qt and
+        # Shiboken still have application-owned objects during Python teardown.
+        if isValid(window):
+            delete(window)
         del window
-        app.shutdown()
-
-        print("GUI CONSTRUCTION OK", flush=True)
-        print("GUI SHUTDOWN OK", flush=True)
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        app.processEvents()
+        app.quit()
+        print("GUI WIDGET CLEANUP OK", flush=True)
         return 0
     window.showMaximized()
     def warm_model():

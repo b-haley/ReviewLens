@@ -4,9 +4,12 @@ param(
     [string]$Root = $PSScriptRoot,
     [switch]$NoTestDb,
     [switch]$Smoke,
+    [switch]$SkipMigrations,
+    [switch]$MigrateExisting,
     [int]$TimeoutSeconds = 180
 )
 $ErrorActionPreference = 'Stop'
+if ($MigrateExisting -and ($NoTestDb -or $SkipMigrations)) { throw 'Existing main migration requires test DB and migration checks.' }
 function Invoke-Checked {
     param([string]$Exe, [string[]]$Arguments)
     & $Exe @Arguments
@@ -52,6 +55,17 @@ if ($NoTestDb) {
 } else {
     Invoke-Checked 'docker' @('compose','--profile','test','up','-d','--wait','--wait-timeout',"$TimeoutSeconds",'postgres','postgres-test')
 }
+if (-not $SkipMigrations) {
+    if (-not $NoTestDb) {
+        Invoke-Checked $python @('scripts/migrate_local_db.py','--target','test')
+        Invoke-Checked $python @('-m','reviewlens','db','smoke','--test')
+    }
+    if ($MigrateExisting -and $NoTestDb) { throw 'Upgrade existing main DB only after checking test DB; remove -NoTestDb.' }
+    $migration = @('scripts/migrate_local_db.py','--target','main')
+    if ($MigrateExisting) { $migration += '--migrate-existing' }
+    Invoke-Checked $python $migration
+    Invoke-Checked $python @('-m','reviewlens','db','smoke')
+}
 Invoke-Checked 'docker' @('compose','--profile','test','ps')
 # Activation happens in this PowerShell session when invoked directly.
 & (Join-Path $Root '.venv/Scripts/Activate.ps1')
@@ -61,5 +75,5 @@ if ($Smoke) {
     if (-not $NoTestDb) { Invoke-Checked $python @('-m','reviewlens','db','smoke','--test') }
 }
 Write-Host 'START OK: infrastructure ready.' -ForegroundColor Green
-Write-Host 'Migrations are NOT applied automatically. Docker health is not a schema check.'
+if ($SkipMigrations) { Write-Warning 'Migrations skipped by request.' } else { Write-Host 'Database migrations and smoke checks completed.' }
 if (-not $NoTestDb) { Write-Host 'After test migrations: $env:REVIEWLENS_RUN_DB_TESTS="1"; python -m pytest tests/integration -q' }

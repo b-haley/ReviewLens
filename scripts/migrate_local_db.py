@@ -36,6 +36,14 @@ def upgrade(root: Path, target: Target, *, migrate_existing: bool = False) -> No
     if target == "main" and current and not migrate_existing:
         raise RuntimeError("Existing main database needs an upgrade. Back it up and rerun setup.ps1 -MigrateExisting.")
     command.upgrade(config, "head")
+    engine = create_migration_engine(root, target)
+    try:
+        with engine.connect() as connection:
+            applied = set(MigrationContext.configure(connection).get_current_heads())
+            if applied != heads:
+                raise RuntimeError(f"DB {target}: migration did not reach expected head.")
+    finally:
+        engine.dispose()
     print(f"DB {target}: migrations applied.")
 
 

@@ -14,6 +14,8 @@ from reviewlens.marketplaces.live.transport import (
     DENIED,
     LiveConfig,
     Transport,
+    http_498_timer,
+    reset_http_498_timer,
 )
 
 
@@ -34,10 +36,11 @@ async def test_http_498_stops_current_task_and_next_waits(config_root: Path, mon
         calls.append(clock.now)
         return httpx.Response(200, json={"result": "ok"})
 
-    async def wait(seconds, *, message):
+    async def wait(seconds, *, message, restriction):
         assert seconds == pause
         assert "HTTP 498" in message
         assert calls == [1000.0]
+        assert restriction is DENIED[Marketplace.WB]
         clock.now += seconds
 
     await t.client.aclose()
@@ -59,6 +62,39 @@ async def test_http_498_stops_current_task_and_next_waits(config_root: Path, mon
         DENIED.pop(Marketplace.WB, None)
         await t.close()
         await next_task.close()
+
+
+@pytest.mark.parametrize("retry_header", [None, "120"])
+async def test_manual_reset_clears_only_the_local_498_timer(config_root, retry_header):
+    market = Marketplace.WB
+    transport = Transport(LiveConfig.load(config_root), market, lambda _: None)
+    try:
+        transport.deny(498, "https://www.wildberries.ru", retry_header=retry_header)
+        resettable = retry_header is None
+        assert http_498_timer(market)[1] is resettable
+        assert reset_http_498_timer(market) is resettable
+        assert (http_498_timer(market) is None) is resettable
+        with pytest.raises(AccessDenied):
+            await transport.gate()
+    finally:
+        DENIED.pop(market, None)
+        await transport.close()
+
+
+async def test_manual_reset_interrupts_wait_for_the_next_task(config_root):
+    market = Marketplace.WB
+    cfg = LiveConfig.load(config_root)
+    rejected = Transport(cfg, market, lambda _: None)
+    waiting = Transport(cfg, market, lambda _: reset_http_498_timer(market))
+    try:
+        rejected.deny(498, "https://www.wildberries.ru")
+        # A reset requested from the UI during the delay makes gate recheck its state.
+        await waiting.gate()
+        assert http_498_timer(market) is None
+    finally:
+        DENIED.pop(market, None)
+        await rejected.close()
+        await waiting.close()
 
 
 @pytest.mark.asyncio

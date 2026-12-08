@@ -6,13 +6,18 @@ from queue import Empty, SimpleQueue
 from time import perf_counter
 
 from PySide6.QtCore import QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QIcon, QPixmap
+from PySide6.QtGui import QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QButtonGroup,
     QGridLayout,
+    QLabel,
     QSizePolicy,
+    QStyle,
+    QStyleOptionToolButton,
+    QStylePainter,
     QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -27,6 +32,39 @@ from reviewlens.marketplaces.live.wb_variants import choose_variant, variants_on
 from reviewlens.orchestration.async_cancel import run_cancellable
 from reviewlens.orchestration.scheduler import CancellationToken
 
+_CARD_WIDTH = 126
+_PHOTO_SIZE = QSize(72, 86)
+
+
+class VariantCard(QToolButton):
+    def __init__(self, title, parent):
+        super().__init__(parent)
+        self.setText(title)
+        self.setAccessibleName(title)
+        self.setCheckable(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(5)
+        self.photo = QLabel()
+        self.photo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.photo.setFixedHeight(_PHOTO_SIZE.height())
+        self.caption = QLabel(title)
+        self.caption.setTextFormat(Qt.TextFormat.PlainText)
+        self.caption.setAlignment(Qt.AlignmentFlag.AlignHCenter | Qt.AlignmentFlag.AlignTop)
+        self.caption.setWordWrap(True)
+        self.caption.setFixedHeight(max(44, self.caption.fontMetrics().lineSpacing() * 3))
+        for label in (self.photo, self.caption):
+            label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            layout.addWidget(label)
+        self.setFixedSize(_CARD_WIDTH, layout.sizeHint().height())
+
+    def paintEvent(self, event):
+        option = QStyleOptionToolButton()
+        self.initStyleOption(option)
+        option.text = ""
+        painter = QStylePainter(self)
+        painter.drawComplexControl(QStyle.ComplexControl.CC_ToolButton, option)
+
 
 class VariantPicker(QWidget):
     currentItemChanged = Signal()
@@ -38,14 +76,16 @@ class VariantPicker(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.grid = QGridLayout(self)
         self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self._columns = 0
         self._compact = False
         self.buttons = QButtonGroup(self)
         self.buttons.buttonClicked.connect(lambda _: self.currentItemChanged.emit())
         self.skus = {}
         self.setStyleSheet("""
-            QToolButton { border: 1px solid palette(mid); border-radius: 7px; padding: 3px; }
+            QToolButton { border: 1px solid palette(mid); border-radius: 0; }
             QToolButton:checked { border: 2px solid #a21caf; background: palette(base); color: palette(text); }
+            QToolButton:focus { border-color: #2563eb; }
         """)
         self.thumbnails = QNetworkAccessManager(self)
         self.generation = 0
@@ -84,16 +124,12 @@ class VariantPicker(QWidget):
         if not buttons:
             return
         width = self.contentsRect().width()
-        caption_width = max(button.fontMetrics().horizontalAdvance(button.text()) for button in buttons)
-        card_width = max(126, min(330, caption_width + 24))
         spacing = self.grid.horizontalSpacing()
-        columns = min(len(buttons), max(1, (width + spacing) // (card_width + spacing)))
+        columns = min(len(buttons), 8, max(1, (width + spacing) // (_CARD_WIDTH + spacing)))
         if self._compact:
             columns = min(columns, 2)
         if not force and columns == self._columns:
             return
-        for col in range(max(columns, self._columns)):
-            self.grid.setColumnStretch(col, int(col < columns))
         self._columns = columns
         for position, button in enumerate(buttons):
             self.grid.addWidget(button, position // columns, position % columns)
@@ -103,13 +139,7 @@ class VariantPicker(QWidget):
         self.layoutChanged.emit()
 
     def _button(self, title, sku):
-        button = QToolButton(self)
-        button.setText(title)
-        button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextUnderIcon)
-        button.setIconSize(QSize(44, 44))
-        button.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        button.setFixedHeight(74)
-        button.setCheckable(True)
+        button = VariantCard(title, self)
         self.buttons.addButton(button)
         self.skus[button] = sku
         return button
@@ -140,7 +170,8 @@ class VariantPicker(QWidget):
             if generation == self.generation and reply.error() == QNetworkReply.NetworkError.NoError:
                 image = QPixmap()
                 if image.loadFromData(bytes(data)):
-                    button.setIcon(QIcon(image))
+                    button.photo.setPixmap(image.scaled(_PHOTO_SIZE, Qt.AspectRatioMode.KeepAspectRatio,
+                                                       Qt.TransformationMode.SmoothTransformation))
             reply.deleteLater()
 
         reply.readyRead.connect(read)

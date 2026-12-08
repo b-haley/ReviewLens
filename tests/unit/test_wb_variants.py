@@ -141,3 +141,28 @@ def test_variant_view_stays_visible_when_options_arrive(config_root, monkeypatch
         assert not first.visibleRegion().isEmpty()
     finally:
         window.close()
+
+
+def test_variant_grid_limits_each_row_and_separates_photo_and_caption(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from reviewlens.ui.variant_picker import VariantPicker
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    picker = VariantPicker()
+    monkeypatch.setattr(picker, "_thumbnail", lambda *args: None)
+    picker.resize(1500, 400)
+    picker.show()
+    picker.set_variants([ReviewVariant(sku, "Молочный с контрастным принтом", "") for sku in range(10, 20)])
+    app.processEvents()
+    try:
+        assert picker.grid.itemAtPosition(0, 7) is not None
+        assert picker.grid.itemAtPosition(0, 8) is None
+        assert picker.grid.itemAtPosition(1, 0) is not None
+        card = picker.grid.itemAtPosition(0, 1).widget()
+        assert card.height() > card.width()
+        assert card.photo.geometry().bottom() < card.caption.geometry().top()
+        assert card.caption.wordWrap()
+    finally:
+        picker.close()

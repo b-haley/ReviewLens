@@ -78,6 +78,18 @@ def install(source: Path, models: Path, *, check_inference: bool = False) -> Pat
     return target
 
 
+def verify(source: Path, bundle: Path | None = None) -> None:
+    with TemporaryDirectory() as temp:
+        extracted = install(source, Path(temp))
+        if bundle is not None:
+            for name in FILES:
+                if name == CARD:
+                    continue
+                if digest_file(extracted / name) != digest_file(bundle / name):
+                    raise ValueError(f"Archive differs from local bundle: {name}")
+    print(f"Verified SHA256: {digest_file(source)}  {source.name}")
+
+
 def smoke(bundle: Path) -> None:
     from ml.inference import classify_batch, load_bundle
 
@@ -100,6 +112,9 @@ def main() -> None:
     install_args.add_argument("archive", type=Path)
     install_args.add_argument("--models", type=Path, default=Path("data/models"))
     install_args.add_argument("--check-inference", action="store_true")
+    verify_args = subcommands.add_parser("verify")
+    verify_args.add_argument("archive", type=Path)
+    verify_args.add_argument("--bundle", type=Path)
     smoke_args = subcommands.add_parser("smoke")
     smoke_args.add_argument("bundle", type=Path)
     args = parser.parse_args()
@@ -107,6 +122,8 @@ def main() -> None:
         pack(args.bundle, args.output, args.card)
     elif args.command == "install":
         install(args.archive, args.models, check_inference=args.check_inference)
+    elif args.command == "verify":
+        verify(args.archive, args.bundle)
     else:
         smoke(args.bundle)
 

@@ -1,26 +1,36 @@
 name: Unit checks
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   core:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - name: Install from a clean checkout
+      - name: Clean Windows core installation, Chromium, Ruff and unit tests
         shell: pwsh
-        run: .\setup.ps1 -SkipDatabase -SkipML
-      - name: Run unit tests and Ruff
+        run: .\setup.ps1 -SkipDatabase -SkipML -Verify
+      - name: Check repeat installation preserves credentials
         shell: pwsh
-        env:
-          PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/var/browser
-          REVIEWLENS_STAGE19_BROWSER_TEST: '1'
         run: |
-          .\.venv\Scripts\python.exe -m pytest tests/unit -q
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\.venv\Scripts\python.exe -m ruff check src tests migrations scripts ml
+          $before = (Get-FileHash .env -Algorithm SHA256).Hash
+          .\setup.ps1 -SkipDatabase -SkipML -SkipBrowser
+          if ((Get-FileHash .env -Algorithm SHA256).Hash -ne $before) { throw 'Setup changed existing credentials.' }
+  ml-cpu:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Install core and separate CPU ML environment
+        shell: pwsh
+        run: .\setup.ps1 -SkipDatabase -SkipBrowser
+      - name: ML tests (no private model weights)
+        shell: pwsh
+        run: |
+          .\.venv-ml\Scripts\python.exe -m pytest ml/tests -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

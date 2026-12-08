@@ -86,12 +86,33 @@ def retry_after(value: str | None) -> float:
 class AccessRestriction:
     reason: str
     retry_at: float | None = None
+    server_deadline: float = 0.0
 
 
 # Shared across jobs in this desktop process, including browser fallback.
 COOLDOWN: dict[Marketplace, float] = {}
 DENIED: dict[Marketplace, AccessRestriction] = {}
 _RESTRICTIONS_LOCK = Lock()
+
+
+def http_498_timer(market: Marketplace) -> tuple[int, bool] | None:
+    now = time.monotonic()
+    with _RESTRICTIONS_LOCK:
+        restriction = DENIED.get(market)
+        if restriction is None or restriction.retry_at is None or restriction.retry_at <= now:
+            return None
+        return ceil(restriction.retry_at - now), restriction.server_deadline <= now
+
+
+def reset_http_498_timer(market: Marketplace) -> bool:
+    now = time.monotonic()
+    with _RESTRICTIONS_LOCK:
+        restriction = DENIED.get(market)
+        if (restriction is None or restriction.retry_at is None or restriction.retry_at <= now
+                or restriction.server_deadline > now):
+            return False
+        del DENIED[market]
+        return True
 
 
 class Transport:
@@ -114,10 +135,15 @@ class Transport:
         self._denial_reason = f"HTTP {status}, {safe_url(url)}, {reason}"
         pause = retry_after(retry_header) if status == 498 else None
         retry_at = time.monotonic() + pause if pause is not None else None
+        server_deadline = retry_at if retry_at is not None and retry_header else 0.0
         with _RESTRICTIONS_LOCK:
             current = DENIED.get(self.market)
-            if current is None or retry_at is None or (current.retry_at is not None and current.retry_at < retry_at):
-                DENIED[self.market] = AccessRestriction(self._denial_reason, retry_at)
+            if current is None or retry_at is None:
+                DENIED[self.market] = AccessRestriction(self._denial_reason, retry_at, server_deadline)
+            elif current.retry_at is not None:
+                DENIED[self.market] = AccessRestriction(
+                    self._denial_reason, max(retry_at, current.retry_at), max(server_deadline, current.server_deadline),
+                )
         self.trace("access_stopped", status=status, url=safe_url(url), reason=reason, pause_seconds=pause)
 
     def rate_limit(self, retry_header: str | None):
@@ -129,9 +155,14 @@ class Transport:
         await self.client.aclose()
         self.trace("transport_closed")
 
-    async def wait(self, seconds: float, *, message: str = "Ожидание источника…"):
+    async def wait(self, seconds: float, *, message: str = "Ожидание источника…",
+                   restriction: AccessRestriction | None = None):
         end = time.monotonic() + seconds
         while time.monotonic() < end:
+            if restriction is not None:
+                with _RESTRICTIONS_LOCK:
+                    if DENIED.get(self.market) is not restriction:
+                        return
             self.progress(message)
             await asyncio.sleep(min(0.25, max(0, end - time.monotonic())))
 
@@ -153,7 +184,8 @@ class Transport:
             if restriction is not None and restriction.retry_at is not None and restriction.retry_at > now:
                 remaining = restriction.retry_at - now
                 self.trace("temporary_restriction_wait", remaining_seconds=round(remaining, 1))
-                await self.wait(remaining, message=f"Wildberries ограничил доступ (HTTP 498). Пауза до {ceil(remaining)} с…")
+                await self.wait(remaining, message=f"Wildberries ограничил доступ (HTTP 498). Пауза до {ceil(remaining)} с…",
+                                restriction=restriction)
                 continue
             delay = self.last + self.cfg.min_interval_seconds - now
             if delay <= 0:

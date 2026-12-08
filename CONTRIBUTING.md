@@ -4,7 +4,7 @@ ReviewLens — приложение на Python и PySide6 для сбора и 
 
 ## Установка на Windows
 
-Установите Git, `uv` и Docker Desktop с поддержкой Linux-контейнеров. Запустите Docker Desktop и откройте PowerShell. Установщик сам подберёт Python 3.12 и установит зависимости по `uv.lock`.
+Используйте PowerShell 5.1 или новее. Установите Git, `uv` и Docker Desktop с поддержкой Linux-контейнеров. Запустите Docker Desktop и откройте PowerShell. Установщик сам подберёт Python 3.12 и установит зависимости по `uv.lock`.
 
 ```powershell
 git clone https://github.com/b-haley/ReviewLens.git
@@ -61,6 +61,20 @@ Remove-Item Env:\REVIEWLENS_RUN_DB_TESTS
 ```
 
 Изменения схемы добавляйте отдельной ревизией Alembic. Для обновления существующей основной базы сохраните резервную копию и используйте `.\setup.ps1 -MigrateExisting`. Чтобы остановить оба контейнера и сохранить данные, выполните `docker compose --profile test stop postgres postgres-test`.
+
+## Воспроизводимая установка
+
+На Windows с запущенным Docker Desktop выполните:
+
+```powershell
+.\scripts\verify_clean_install.ps1
+```
+
+Проверка копирует отслеживаемые Git исходники из рабочего дерева и предусмотренные новые файлы установщика. Она не копирует `.env`, рабочие конфиги, базы или модели; использует уникальный Compose-проект и отдельные свободные порты. Первый запуск выполняет `setup.ps1 -Verify`, второй проверяет сохранение `.env` по SHA-256. Удаляются только временные ресурсы; при ошибке директория сохраняется, `-KeepCopy` сохраняет её также при успехе. Для проверки реальной модели передайте `-ModelArchive`; для частичной проверки доступны `-SkipDatabase`, `-SkipML`, `-SkipBrowser`. Частичный прогон не заменяет полный.
+
+В случае сбоя сохраните последние строки `[RUN]`, сообщение об ошибке и вывод faulthandler. Код `-1073741819` (`0xC0000005`) означает нативное нарушение доступа к памяти. Для диагностики Qt повторите `.\scripts\verify_clean_install.ps1 -QtPlatform windows` (по умолчанию `offscreen`). Не объявляйте hotfix проверенным до успешного полного прогона.
+
+CI: workflow Unit checks содержит Windows jobs `core` (locked зависимости, Chromium, GUI, Ruff, unit, повторная установка) и `ml-cpu` (отдельная среда и ML-тесты без приватных весов). Workflow PostgreSQL integration checks на Ubuntu проверяет обе БД, повтор миграций, smoke и интеграционные тесты. Оба запускаются по push, pull request и вручную через Actions. Фактический результат проверяйте для конкретного SHA; см. [STATUS](docs/STATUS.md).
 
 ## Ветка и pull request
 

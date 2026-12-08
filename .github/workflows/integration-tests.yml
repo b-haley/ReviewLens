@@ -1,31 +1,40 @@
 name: PostgreSQL integration checks
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
 jobs:
   postgres:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
+    env:
+      COMPOSE_PROJECT_NAME: reviewlens-ci-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: uv sync --locked --group dev
-      - name: Prepare and migrate PostgreSQL
+      - run: uv sync --locked --python 3.12 --group dev
+      - name: Prepare and migrate both PostgreSQL databases
         shell: bash
         run: |
+          set -euo pipefail
           uv run --no-sync python scripts/prepare_local.py
+          uv run --no-sync python -m reviewlens db preflight
           uv run --no-sync python -m reviewlens db preflight --test
           docker compose --profile test config --quiet
           docker compose --profile test up -d --wait --wait-timeout 180 postgres-test
           uv run --no-sync python scripts/migrate_local_db.py --target test
-          # A second run must accept a database already at head.
           uv run --no-sync python scripts/migrate_local_db.py --target test
+          uv run --no-sync python -m reviewlens db smoke --test
+          docker compose up -d --wait --wait-timeout 180 postgres
+          uv run --no-sync python scripts/migrate_local_db.py --target main
+          uv run --no-sync python scripts/migrate_local_db.py --target main
+          uv run --no-sync python -m reviewlens db smoke
       - name: Run PostgreSQL integration tests
         env:
           REVIEWLENS_RUN_DB_TESTS: '1'
         run: uv run --no-sync python -m pytest tests/integration -q
       - if: always()
+        shell: bash
         run: |
           if [[ -f compose.yaml ]]; then
-            docker compose --profile test down
+            docker compose --profile test down --volumes --remove-orphans
           fi

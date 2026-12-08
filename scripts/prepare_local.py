@@ -37,6 +37,7 @@ def prepare_local(root: Path) -> None:
 
     env = root / ".env"
     if env.is_file():
+        print("PRESERVED .env (existing credentials are never rotated automatically)")
         return
     template = (root / ".env.example").read_text(encoding="utf-8-sig").splitlines()
     keys = [line.partition("=")[0] for line in template if not line.startswith("#")]
