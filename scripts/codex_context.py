@@ -62,7 +62,7 @@ def eligible(rel):
     p = Path(rel)
     if any(x.lower() in DENIED or x.lower().startswith(('.venv', 'venv', '.env')) for x in p.parts):
         return False
-    if re.search(r'(?:^|[/_.-])(secret|password|token|cookies|credentials|auth_state|storage_state)(?:[/_.-]|$)', rel, re.I):
+    if re.search(r'(?:^|[/_.-])(secret|password|token|cookies|credentials|auth_state|storage_state)(?:[/_.-]|$)', rel, re.IGNORECASE):
         return False
     if rel.startswith('config/'):
         return rel.endswith('.example')
@@ -127,7 +127,7 @@ def verify(root):
         front = re.match(r'\A---\nname: ([a-z0-9-]+)\ndescription: "([^"\n]+)"\n---\n', s)
         if not front or front[1] != f'reviewlens-{cat}' or not 1 <= len(front[2]) <= 1024:
             errors.append(f'Invalid skill metadata: {cat}')
-        for rel in re.findall(r'^- Entry: `([^`]+)`$', s, re.M):
+        for rel in re.findall(r'^- Entry: `([^`]+)`$', s, re.MULTILINE):
             if not safe(root, rel) or not (root / rel).exists():
                 errors.append(f'Stale entry in {cat}: {rel}')
         if not entries(root, cat):

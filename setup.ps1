@@ -109,9 +109,14 @@ try {
     Invoke-Checked $python @('-c',"import PySide6; print('PySide6', PySide6.__version__, flush=True); from PySide6.QtWidgets import QApplication, QWidget; from shiboken6 import delete; app = QApplication([]); print('QApplication OK', flush=True); widget = QWidget(); widget.close(); delete(widget); app.quit(); print('Qt minimal smoke OK', flush=True)")
     Invoke-Checked $python @('-m','reviewlens.ui.app','--smoke')
     if ($Verify) {
-        $env:REVIEWLENS_STAGE19_BROWSER_TEST = if ($SkipBrowser) { '0' } else { '1' }
+        $env:REVIEWLENS_STAGE19_BROWSER_TEST = '0'
         Invoke-Checked $python @('-m','ruff','check','src','tests','migrations','scripts','ml')
         Invoke-Checked $python @('-m','pytest','tests/unit','-q','-o','faulthandler_timeout=90')
+        if (-not $SkipBrowser) {
+            # Keep the real Chromium fixture separate from the native Qt test process.
+            $env:REVIEWLENS_STAGE19_BROWSER_TEST = '1'
+            Invoke-Checked $python @('-m','pytest','tests/unit/test_wb_incremental_collection.py::test_real_chromium_incremental_dom_and_adaptive_wait','-q','-o','faulthandler_timeout=90')
+        }
         if (-not $SkipDatabase) {
             $env:REVIEWLENS_RUN_DB_TESTS = '1'
             Invoke-Checked $python @('-m','pytest','tests/integration','-q')

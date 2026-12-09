@@ -21,7 +21,7 @@ from ml.models.absa import (
     file_hash,
     load_base,
 )
-from src.reviewlens.ui.content_metrics import analyze_content
+from src.reviewlens.analysis.content_metrics import analyze_content
 
 FLAGS = {
     "quality_issue": ("quality", {"negative", "mixed"}),
@@ -189,7 +189,7 @@ def evaluate(args):
         "partition": args.partition, "partition_sha256": entry["sha256"], "split_sha256": run["split_sha256"],
         "checkpoint_sha256": run["checkpoint_sha256"], "base_revision": BASE_REVISION,
         "encoder_layers": layers, "encoder_tail_sha256": run.get("encoder_tail_sha256"),
-        "rules_sha256": file_hash(Path(__file__).resolve().parents[2] / "src/reviewlens/ui/content_metrics.py"),
+        "rules_sha256": file_hash(Path(__file__).resolve().parents[2] / "src/reviewlens/analysis/content_metrics.py"),
         "titles_sha256": file_hash(args.titles) if args.titles else None,
         "partition_rows": len(all_rows), "eligible_provenance_rows": len(rows),
         "nonempty_texts": sum(bool(r["text"].strip()) for r in rows),

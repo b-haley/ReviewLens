@@ -3,8 +3,8 @@
 import re
 from dataclasses import dataclass
 
-from reviewlens.analysis.absa import AbsaService, AbsaUnavailable
-from reviewlens.analysis.review_feedback import ABSA_METRICS
+from .absa import AbsaService, AbsaUnavailable
+from .review_feedback import ABSA_METRICS
 
 
 @dataclass(frozen=True, slots=True)
