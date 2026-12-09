@@ -1,5 +1,7 @@
 """Store user corrections independently of provisional DOM review IDs."""
 
+import asyncio
+import sys
 from pathlib import Path
 
 from sqlalchemy.dialects.postgresql import insert
@@ -7,6 +9,11 @@ from sqlalchemy.dialects.postgresql import insert
 from reviewlens.analysis.review_feedback import ReviewFeedback
 from reviewlens.storage.database import Target, create_database_engine
 from reviewlens.storage.models.schema import review_feedback
+
+
+def save_review_feedback_blocking(root: Path, feedback: ReviewFeedback) -> None:
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
+    asyncio.run(save_review_feedback(root, feedback), loop_factory=loop_factory)
 
 
 async def save_review_feedback(root: Path, feedback: ReviewFeedback, *, target: Target = "main") -> None:

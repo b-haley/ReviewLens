@@ -2,14 +2,14 @@
 
 from dataclasses import dataclass
 
-from reviewlens.presentation import (
+from reviewlens.analysis.content_metrics import ABSA_METRICS, aspect_counts
+from reviewlens.reporting.labels import (
     DESCRIPTIONS,
     FEATURE_NAMES,
     REASON_NAMES,
     SOURCE_NAMES,
     STOP_NAMES,
 )
-from reviewlens.ui.content_metrics import ABSA_METRICS, aspect_counts
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +20,7 @@ class Metric:
     numerator: int | None = None
     denominator: int | None = None
     note: str = ""
+    key: str | None = None
 
     @property
     def display_value(self) -> str:
@@ -45,10 +46,10 @@ def overview(card):
     risk = score / 100 if score is not None else None
     return (
         Metric("Индекс оригинальности", None if risk is None else 1 - risk, True,
-               note="Высокое значение означает меньше выявленных аномалий."),
+               note="Высокое значение означает меньше выявленных аномалий, но не гарантирует подлинность."),
         Metric("Выраженность аномалий", risk, True,
-               note="Максимальная оценка аномалий среди моделей товара."),
-        Metric("Отзывов", card["reviews"]),
+               note="Максимальная оценка аномалий среди моделей. Высокое значение означает больше подозрительных паттернов, а не доказанную накрутку."),
+        Metric("Отзывов", card["reviews"], note="Количество отзывов в анализируемой выборке.", key="review_count"),
     )
 
 
@@ -74,18 +75,18 @@ def content_metrics(content):
         return
     blank = content["no_text_ratio"]
     total, with_text = content["total"], content["with_text"]
-    yield Metric("Отзывы без текста", blank, True, total - with_text, total)
+    yield Metric("Отзывы без текста", blank, True, total - with_text, total, key="no_text_ratio")
     if content["method"] == "absa":
         for key, (title, _, _) in ABSA_METRICS.items():
             numerator, denominator = aspect_counts(content["head_counts"], key)
             yield Metric(title, numerator / denominator if denominator else None, True,
-                         numerator, denominator, f"Определённые ответы модели среди {with_text} текстовых отзывов.")
+                         numerator, denominator, f"Определённые ответы модели среди {with_text} текстовых отзывов.", key)
     elif content["method"] in ("rules", "rules_and_embeddings"):
         for key in ("size_mismatch_ratio", "quality_issue_ratio", "quality_positive_ratio"):
             value = content[key]
             yield Metric(ABSA_METRICS[key][0], value, True,
                          round(value * with_text) if value is not None else None,
-                         with_text if value is not None else None)
+                         with_text if value is not None else None, key=key)
 
 
 def group_metrics(card, index, *, dashboard=False):
@@ -106,10 +107,10 @@ def group_metrics(card, index, *, dashboard=False):
         sample = observed.get(key)
         if sample and sample["value"] is not None:
             yield Metric(f"{title} (выборка)", sample["value"], is_ratio, sample["numerator"],
-                         sample["denominator"], "Наблюдение по доступным датам, вне индекса оригинальности.")
+                         sample["denominator"], "Наблюдение по доступным датам, вне индекса оригинальности.", key)
             if dashboard:
                 continue
-        yield Metric(title, feature["value"], is_ratio, feature["numerator"], feature["denominator"], explanation)
+        yield Metric(title, feature["value"], is_ratio, feature["numerator"], feature["denominator"], explanation, key)
 
 
 def group_details(group):

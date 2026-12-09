@@ -2,7 +2,6 @@
 
 from jinja2 import Environment
 
-from reviewlens.presentation import theme_colors
 from reviewlens.reporting.display import (
     collection_status,
     content_method,
@@ -13,6 +12,7 @@ from reviewlens.reporting.display import (
     overview,
     report_status,
 )
+from reviewlens.reporting.labels import theme_colors
 
 _TEMPLATE = Environment(autoescape=True, trim_blocks=True, lstrip_blocks=True).from_string("""
 <!doctype html>

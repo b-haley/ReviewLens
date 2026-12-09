@@ -1,8 +1,19 @@
+import re
 from enum import StrEnum
 
 
 class Marketplace(StrEnum):
     WB = "wb"
+
+    @classmethod
+    def _missing_(cls, value):
+        # Open identifier, not automatic activation of a source. Registry validates registration.
+        if isinstance(value, str) and re.fullmatch(r"[a-z][a-z0-9_-]{0,62}", value):
+            member = str.__new__(cls, value)
+            member._name_ = value
+            member._value_ = value
+            return member
+        return None
 
 
 class InputType(StrEnum):

@@ -31,12 +31,18 @@ cd ReviewLens
 
 | Если задача касается | Начните с |
 |---|---|
-| Интерфейса, метрик или экспорта | `src/reviewlens/ui/`, `src/reviewlens/reporting/` |
-| Сбора отзывов, вариантов товара или состояния браузера | `src/reviewlens/marketplaces/live/`, [сбор WB](LIVE_COLLECTION.md) |
+| Интерфейса, метрик или экспорта | `src/reviewlens/presentation/desktop/`, `src/reviewlens/reporting/` |
+| Сбора отзывов, вариантов товара или состояния браузера | `src/reviewlens/collection/marketplaces/wb/`, [сбор WB](LIVE_COLLECTION.md) |
 | Скоринга и анализа текста | `src/reviewlens/analysis/`, `src/reviewlens/scoring/`, [ML README](ml/README.md) |
 | Базы данных и сохранения обратной связи | `src/reviewlens/storage/`, `migrations/` |
 
 Держите предметную логику независимой от Qt и сети, а долгие операции запускайте вне UI-потока. Для проверки разбора страниц и ответов используйте фикстуры. Живой сбор проверяйте отдельно с действующими ограничениями Wildberries. [Архитектура](docs/ARCHITECTURE.md)
+
+## Расширение источников и headless-разработка
+
+Создавайте адаптеры в `collection/marketplaces/<id>/`. Реализуйте `MarketplaceAdapter.collect()` с возвратом `CollectedSample`, указывайте происхождение, полноту и возможности; не подменяйте недоступные признаки нулями. Зарегистрируйте адаптер при сборке приложения. Смотрите тест `tests/unit/test_architecture_v2.py`. Не добавляйте ветви конкретных площадок в `analysis/engine.py`. Старые модули `ui`, `cli`, `marketplaces`, `collectors`, `orchestration` — переходные импорты, не место для нового кода.
+
+`AnalysisService`, `JobService` и `public_data` — интерфейсы для будущего API; очередь локальная и однопоточная по владельцу, не предназначена для распределённого исполнения или совместного использования между пользователями. Используйте отдельные контексты и не публикуйте приватные тексты отзывов.
 
 ## Проверки перед pull request
 
@@ -87,3 +93,24 @@ git switch -c feature/review-export
 Вносите связанные изменения в одной ветке. Перед отправкой просмотрите `git diff` и `git status`. Храните `.env`, рабочие конфигурации, веса, отчёты и данные отзывов локально. Общие настройки меняйте в шаблонах `*.example`.
 
 Отправьте ветку и откройте pull request в `main`. Если у вас нет доступа на запись, отправьте ветку в свой форк. В описании укажите, что поменялось для пользователя, как проверить результат и нужны ли миграции или настройки. Для изменений интерфейса приложите скриншот с синтетическими данными. Дождитесь [Windows-проверок](.github/workflows/unit-tests.yml) и [интеграции PostgreSQL](.github/workflows/integration-tests.yml) в GitHub Actions.
+
+<!-- reviewlens-web-v1 -->
+## Web
+
+Используйте `uv sync --locked --group web --group dev` для headless-разработки и `python -m pytest tests/web -q`. В Windows можно использовать `./setup_web.ps1 -Verify`. Web-код находится в `src/reviewlens/presentation/web`; не добавляйте FastAPI в прикладное ядро. Серверный live-сбор через HTTP или постоянный headless Chromium. Подробности — `docs/WEB.md`.
+
+
+<!-- reviewlens-web-warm-runtime-v1 -->
+### Web: постоянные ресурсы backend
+
+Актуальный режим Web заменяет прежний локальный интерактивный браузер: `start_web.ps1` запускает реальный анализ, а `-Demo` — синтетическую демонстрацию без ABSA/Chromium. `-Live -HttpOnly` оставляет только HTTP и предзагружает ABSA. При старте реального режима backend дожидается локального ABSA-инференса; при включённой семантике также загружает и проверяет encoder. В режиме серверного Chromium один фоновый процесс живёт до остановки Web; для операций сбора создаются изолированные контексты/вкладки и закрываются по завершении или отмене. Клиент получает только Web/API-результаты; чужие вкладки, расширения и перенос cookies не используются. Проверка CAPTCHA/отказ доступа завершает сбор. Требования к серверной изоляции и инструкции — `docs/WEB.md`. Desktop не меняется. Локальная Windows-приёмка и реальный серверный сбор остаются неподтверждёнными.
+
+### Проверка Web
+
+Запускайте `python -m pytest tests/web -q`, затем проверяйте `start_web.ps1 -Demo`. Для диагностики разрешённого локального браузерного сценария используйте `start_web.ps1 -ShowBrowser` и `var/logs/live-collection.log`. Проверка UI и доступ к площадке не заменяют тесты ядра.
+
+## Работа с Codex
+
+<!-- reviewlens-codex-context:v1 -->
+
+Правила — корневой `AGENTS.md`; навигация — `docs/REPOSITORY_MAP.md`; сценарии — `.agents/skills/`; проверки — `docs/TESTING.md`; процесс и эксперимент — `docs/CODEX_WORKFLOW.md`. Канонические архитектура и план: `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`. Не читайте архив истории по умолчанию.

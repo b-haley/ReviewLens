@@ -81,7 +81,7 @@ try {
 
     $env:UV_PROJECT_ENVIRONMENT = Join-Path $Root '.venv'
     $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $Root 'var/browser'
-    $sync = @('sync','--locked','--python','3.12','--group','ui','--group','dev')
+    $sync = @('sync','--locked','--python','3.12','--group','ui','--group','dev','--group','web')
     if ($WithSemantic) { $sync += @('--group','semantic') }
     Invoke-Checked uv $sync
     $python = Join-Path $Root '.venv/Scripts/python.exe'

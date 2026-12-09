@@ -1,0 +1,18 @@
+# Add inside the http {} context, after replacing domain and certificate paths.
+limit_req_zone $binary_remote_addr zone=reviewlens_rate:10m rate=10r/s;
+server {
+    listen 443 ssl;
+    server_name reviews.example.com;
+    ssl_certificate /etc/letsencrypt/live/reviews.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/reviews.example.com/privkey.pem;
+    client_max_body_size 4k;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    location / {
+        limit_req zone=reviewlens_rate burst=20 nodelay;
+        proxy_pass http://127.0.0.1:8765;
+        proxy_set_header Host $host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_http_version 1.1;
+        proxy_read_timeout 30s;
+    }
+}

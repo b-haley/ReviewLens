@@ -47,7 +47,7 @@ cards = sa.Table(
     sa.Column("last_metadata_fetch_at", sa.DateTime(timezone=True), nullable=True),
     sa.UniqueConstraint('marketplace', 'external_card_id'),
     sa.UniqueConstraint('id', 'marketplace'),
-    sa.CheckConstraint("marketplace = 'wb'", name='marketplace_valid'),
+    sa.CheckConstraint("marketplace ~ '^[a-z][a-z0-9_-]{0,62}$'", name='marketplace_valid'),
     sa.CheckConstraint('source_rating BETWEEN 0 AND 5', name='source_rating_valid'),
     sa.CheckConstraint('source_review_count >= 0', name='source_count_valid'),
 )
@@ -192,7 +192,7 @@ discovery_cache = sa.Table(
     sa.Column("fetched_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("exhausted", sa.Boolean(), nullable=False),
     sa.UniqueConstraint('cache_key'),
-    sa.CheckConstraint("marketplace = 'wb'", name='marketplace_valid'),
+    sa.CheckConstraint("marketplace ~ '^[a-z][a-z0-9_-]{0,62}$'", name='marketplace_valid'),
 )
 
 discovery_cache_items = sa.Table(

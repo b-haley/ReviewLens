@@ -15,6 +15,36 @@ NEW_FILES = (
     "tests/unit/conftest.py",
 )
 
+NEW_FILES = tuple(sorted(set(NEW_FILES) | {'migrations/versions/0005_marketplace_ids.py', 'src/reviewlens/analysis/content_metrics.py', 'src/reviewlens/application/analysis_service.py', 'src/reviewlens/application/async_cancel.py', 'src/reviewlens/application/jobs.py', 'src/reviewlens/application/scheduler.py', 'src/reviewlens/application/serialization.py', 'src/reviewlens/collection/__init__.py', 'src/reviewlens/collection/contracts.py', 'src/reviewlens/collection/marketplaces/__init__.py', 'src/reviewlens/collection/marketplaces/wb/__init__.py', 'src/reviewlens/collection/marketplaces/wb/adapter.py', 'src/reviewlens/collection/marketplaces/wb/browser_dom.py', 'src/reviewlens/collection/marketplaces/wb/completion.py', 'src/reviewlens/collection/marketplaces/wb/contracts.py', 'src/reviewlens/collection/marketplaces/wb/diagnostics.py', 'src/reviewlens/collection/marketplaces/wb/dom_pool.py', 'src/reviewlens/collection/marketplaces/wb/fixture_collector.py', 'src/reviewlens/collection/marketplaces/wb/fixtures.py', 'src/reviewlens/collection/marketplaces/wb/identity.py', 'src/reviewlens/collection/marketplaces/wb/integration.py', 'src/reviewlens/collection/marketplaces/wb/live_flow.py', 'src/reviewlens/collection/marketplaces/wb/live_normalization.py', 'src/reviewlens/collection/marketplaces/wb/normalization.py', 'src/reviewlens/collection/marketplaces/wb/observations.py', 'src/reviewlens/collection/marketplaces/wb/schemas.py', 'src/reviewlens/collection/marketplaces/wb/source.py', 'src/reviewlens/collection/marketplaces/wb/synthetic.py', 'src/reviewlens/collection/marketplaces/wb/transport.py', 'src/reviewlens/collection/marketplaces/wb/wb_fast.py', 'src/reviewlens/collection/marketplaces/wb/wb_variants.py', 'src/reviewlens/collection/marketplaces/wb/wb_visible.py', 'src/reviewlens/collection/registry.py', 'src/reviewlens/presentation/__init__.py', 'src/reviewlens/presentation/cli/__init__.py', 'src/reviewlens/presentation/cli/analyze.py', 'src/reviewlens/presentation/cli/app.py', 'src/reviewlens/presentation/cli/database.py', 'src/reviewlens/presentation/cli/doctor.py', 'src/reviewlens/presentation/cli/live.py', 'src/reviewlens/presentation/cli/wb.py', 'src/reviewlens/presentation/desktop/__init__.py', 'src/reviewlens/presentation/desktop/app.py', 'src/reviewlens/presentation/desktop/card_assessment.py', 'src/reviewlens/presentation/desktop/controls.py', 'src/reviewlens/presentation/desktop/feedback_dialog.py', 'src/reviewlens/presentation/desktop/main_window.py', 'src/reviewlens/presentation/desktop/presentation.py', 'src/reviewlens/presentation/desktop/product_header.py', 'src/reviewlens/presentation/desktop/review_dialog.py', 'src/reviewlens/presentation/desktop/variant_picker.py', 'src/reviewlens/presentation/desktop/visuals.py', 'src/reviewlens/presentation/desktop/workers.py', 'src/reviewlens/reporting/labels.py', 'tests/unit/test_architecture_v2.py'}))
+NEW_FILES = tuple(sorted(set(NEW_FILES) | {"AGENTS.md", "docs/ARCHITECTURE_V2.md"}))
+RETIRED_FILES = frozenset(('src/reviewlens/analysis/authors.py', 'src/reviewlens/analysis/features.py', 'src/reviewlens/analysis/media.py', 'src/reviewlens/analysis/near_duplicates/clustering.py', 'src/reviewlens/analysis/near_duplicates/minhash.py', 'src/reviewlens/analysis/near_duplicates/simhash.py', 'src/reviewlens/analysis/semantic/similarity.py', 'src/reviewlens/analysis/statistics.py', 'src/reviewlens/analysis/temporal.py', 'src/reviewlens/application/ports/embeddings.py', 'src/reviewlens/application/ports/events.py', 'src/reviewlens/application/ports/marketplace.py', 'src/reviewlens/application/services/analysis_service.py', 'src/reviewlens/application/services/job_service.py', 'src/reviewlens/application/services/result_query_service.py', 'src/reviewlens/cache/service.py', 'src/reviewlens/cli/jobs.py', 'src/reviewlens/collectors/card_collector.py', 'src/reviewlens/collectors/collection_plan.py', 'src/reviewlens/collectors/discovery.py', 'src/reviewlens/collectors/review_collector.py', 'src/reviewlens/grouping/assignment.py', 'src/reviewlens/grouping/classifier.py', 'src/reviewlens/grouping/resolver.py', 'src/reviewlens/grouping/validation.py', 'src/reviewlens/marketplaces/common/browser_client.py', 'src/reviewlens/marketplaces/common/http_client.py', 'src/reviewlens/marketplaces/common/pagination.py', 'src/reviewlens/marketplaces/common/rate_limiter.py', 'src/reviewlens/marketplaces/common/url_parser.py', 'src/reviewlens/marketplaces/synthetic/adapter.py', 'src/reviewlens/marketplaces/wb/client.py', 'src/reviewlens/marketplaces/wb/parser.py', 'src/reviewlens/normalization/cards.py', 'src/reviewlens/normalization/timestamps.py', 'src/reviewlens/normalization/variants.py', 'src/reviewlens/observability/metrics.py', 'src/reviewlens/observability/redaction.py', 'src/reviewlens/orchestration/cancellation.py', 'src/reviewlens/orchestration/pipeline.py', 'src/reviewlens/orchestration/progress.py', 'src/reviewlens/presentation.py', 'src/reviewlens/reporting/csv_exporter.py', 'src/reviewlens/reporting/html_exporter.py', 'src/reviewlens/reporting/json_exporter.py', 'src/reviewlens/scoring/card_scorer.py', 'src/reviewlens/scoring/confidence.py', 'src/reviewlens/scoring/explanations.py', 'src/reviewlens/scoring/group_scorer.py', 'src/reviewlens/scoring/normalization.py', 'src/reviewlens/scoring/review_scorer.py', 'src/reviewlens/ui/main_window.py'))
+
+# reviewlens-web-source-files-v1
+NEW_FILES = tuple(sorted(set(NEW_FILES) | {
+    '.github/workflows/web-tests.yml',
+    'deploy/web/install-linux.sh',
+    'deploy/web/nginx.conf.example',
+    'deploy/web/reviewlens.service.example',
+    'deploy/web/web.env.example',
+    'docs/WEB.md',
+    'setup_web.ps1',
+    'src/reviewlens/presentation/web/__init__.py',
+    'src/reviewlens/presentation/web/__main__.py',
+    'src/reviewlens/presentation/web/app.py',
+    'src/reviewlens/presentation/web/runtime.py',
+    'src/reviewlens/presentation/web/dashboard.py',
+    'src/reviewlens/reporting/dashboard_style.py',
+    'src/reviewlens/reporting/card_assessment.py',
+    'src/reviewlens/presentation/web/static/app.js',
+    'src/reviewlens/presentation/web/static/index.html',
+    'src/reviewlens/presentation/web/static/style.css',
+    'start_web.ps1',
+    'tests/web/test_web.py',
+}))
+
+
+# Web saved snapshot source and regression tests (local-only).
+NEW_FILES = tuple(sorted(set(NEW_FILES) | {"src/reviewlens/collection/marketplaces/wb/saved_snapshot.py", "tests/web/test_saved_and_restriction.py"}))
 
 def copy_source(root: Path, destination: Path) -> None:
     if destination.exists():
@@ -23,6 +53,8 @@ def copy_source(root: Path, destination: Path) -> None:
     names = {name.decode("utf-8") for name in tracked.split(b"\0") if name}
     destination.mkdir(parents=True)
     for name in sorted(names | set(NEW_FILES)):
+        if name in RETIRED_FILES and not (root / name).exists():
+            continue
         rel = PurePosixPath(name)
         if rel.is_absolute() or ".." in rel.parts:
             raise ValueError("Invalid source path")

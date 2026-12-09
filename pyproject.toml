@@ -23,6 +23,7 @@ dependencies = [
 ]
 
 [dependency-groups]
+web = ["fastapi>=0.115,<1", "uvicorn>=0.34,<1"]
 semantic = ["sentence-transformers>=3,<6", "torch>=2.5,<3"]
 ui = ["pyside6>=6.7,<7", "matplotlib>=3.8,<4"]
 dev = [

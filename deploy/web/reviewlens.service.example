@@ -1,0 +1,24 @@
+[Unit]
+Description=ReviewLens private Web service
+After=network-online.target docker.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=reviewlens
+Group=reviewlens
+WorkingDirectory=/opt/reviewlens
+EnvironmentFile=/etc/reviewlens/web.env
+ExecStart=/opt/reviewlens/.venv/bin/python -m reviewlens.presentation.web --port 8765
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=180
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/reviewlens/var
+UMask=0077
+MemoryMax=6G
+CPUQuota=200%
+[Install]
+WantedBy=multi-user.target

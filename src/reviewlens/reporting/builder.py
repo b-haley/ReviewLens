@@ -3,8 +3,8 @@
 from dataclasses import asdict, replace
 from typing import Any
 
+from reviewlens.application.scheduler import Task
 from reviewlens.domain.enums import RunStatus
-from reviewlens.orchestration.scheduler import Task
 
 NOTICE = "Score отражает выраженность паттернов, а не вероятность накрутки."
 
