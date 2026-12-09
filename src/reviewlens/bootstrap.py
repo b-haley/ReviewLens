@@ -20,3 +20,12 @@ def bootstrap(root: Path | None = None) -> AppContext:
     var = (project / settings.app.var_dir).resolve()
     logger = configure_logging(var / "logs", settings.logging)
     return AppContext(project, settings, logger)
+
+
+def build_services(root: Path | None = None, *, registry=None, capacity=8):
+    """Composition entry for future web and headless clients."""
+    from reviewlens.application.analysis_service import AnalysisService
+    from reviewlens.application.jobs import JobService
+
+    analysis = AnalysisService((root or Path.cwd()).resolve(), registry)
+    return analysis, JobService(analysis, capacity)

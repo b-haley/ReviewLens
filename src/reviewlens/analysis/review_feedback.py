@@ -39,6 +39,16 @@ _EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[a-zа-яё]{2,}", re.IGNORECASE)
 _PHONE = re.compile(r"(?<!\w)(?:\+7|8)[ -]?\(?\d{3}\)?[ -]?\d{3}[ -]?\d{2}[ -]?\d{2}(?!\w)")
 
 
+def review_text(review) -> str:
+    original = getattr(review, 'text_original', None) or ''
+    normalized = getattr(review, 'text_normalized', None) or ''
+    return original.strip() or normalized.strip()
+
+
+def redact_review_text(text: str) -> str:
+    return _PHONE.sub("[телефон]", _EMAIL.sub("[электронная почта]", text.replace("\x00", "")))
+
+
 @dataclass(frozen=True, slots=True)
 class ReviewFeedback:
     id: UUID
@@ -67,4 +77,4 @@ class ReviewFeedback:
 
     @property
     def text_for_storage(self) -> str:
-        return _PHONE.sub("[телефон]", _EMAIL.sub("[электронная почта]", self.text.replace("\x00", "")))
+        return redact_review_text(self.text)

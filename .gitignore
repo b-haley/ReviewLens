@@ -160,3 +160,12 @@ Desktop.ini
 
 # Local onboarding patch installer
 /stage_onboarding_reviewlens.ps1
+
+# ReviewLens shared Codex context (only project instructions and skills)
+!/AGENTS.md
+!/.agents/
+/.agents/*
+!/.agents/skills/
+!/.agents/skills/**/
+!/.agents/skills/**/SKILL.md
+/var/

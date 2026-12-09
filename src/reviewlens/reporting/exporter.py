@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from uuid import uuid4
 
-from reviewlens.orchestration.scheduler import Task
+from reviewlens.application.scheduler import Task
 from reviewlens.reporting.builder import build_report
 from reviewlens.reporting.html import render_html
 from reviewlens.reporting.xlsx import write_report_xlsx

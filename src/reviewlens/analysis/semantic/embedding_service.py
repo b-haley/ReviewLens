@@ -4,6 +4,7 @@ import hashlib
 import json
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Protocol
 
@@ -18,6 +19,9 @@ class Encoder(Protocol):
     def encode(self, sentences: Sequence[str], **kwargs: object) -> object: ...
 
 
+WARM_ENCODER: ContextVar[tuple[Path, Settings, Encoder] | None] = ContextVar("warm_encoder", default=None)
+
+
 def _noop() -> None:
     pass
 
@@ -30,6 +34,11 @@ class EmbeddingService:
         self.root = root
         self.settings = settings
         self.encoder = encoder
+        if self.encoder is None and (warm := WARM_ENCODER.get()) is not None:
+            warm_root, warm_settings, warm_encoder = warm
+            if (warm_root == root and warm_settings.app.var_dir == settings.app.var_dir
+                    and warm_settings.semantic.model == settings.semantic.model):
+                self.encoder = warm_encoder
         self.checkpoint = checkpoint
         payload = settings.semantic.model.model_dump(mode="json")
         payload["normalization_version"] = settings.app.normalization_version

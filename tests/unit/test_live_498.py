@@ -12,6 +12,7 @@ from reviewlens.marketplaces.live.contracts import AccessDenied, RateLimited
 from reviewlens.marketplaces.live.transport import (
     COOLDOWN,
     DENIED,
+    SERVER_BROWSER,
     LiveConfig,
     Transport,
     http_498_timer,
@@ -155,16 +156,21 @@ async def test_browser_498_closes_after_diagnostics(config_root: Path, monkeypat
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("server_browser", [False, True])
 @pytest.mark.parametrize("final_status, final_path, succeeds", [
     (200, "/catalog/42/feedbacks?imtId=43", True),
     (200, "/catalog/99/feedbacks?imtId=43", False),
     (403, "/catalog/42/feedbacks?imtId=43", False),
     (429, "/catalog/42/feedbacks?imtId=43", False),
 ])
-async def test_site_initiated_document_navigation(config_root: Path, monkeypatch, final_status, final_path, succeeds):
+async def test_site_initiated_document_navigation(
+    config_root: Path, monkeypatch, server_browser, final_status, final_path, succeeds,
+):
     from playwright import async_api
 
     cfg = LiveConfig.load(config_root)
+    if server_browser:
+        cfg = cfg.for_server_browser()
     t = Transport(cfg, Marketplace.WB, lambda _: None, root=config_root)
     url = "https://www.wildberries.ru/catalog/42/feedbacks?imtId=43"
     page = Mock(url=url)
@@ -188,11 +194,12 @@ async def test_site_initiated_document_navigation(config_root: Path, monkeypatch
         return first
 
     page.goto = AsyncMock(side_effect=goto)
-    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock())
+    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock(), close=AsyncMock())
     browser = Mock(new_context=AsyncMock(return_value=context), close=AsyncMock())
     manager = AsyncMock()
     manager.__aenter__.return_value = Mock(chromium=Mock(launch=AsyncMock(return_value=browser)))
     monkeypatch.setattr(async_api, "async_playwright", lambda: manager)
+    token = SERVER_BROWSER.set(browser if server_browser else None)
     # Avoid a real 20-second timeout on an invalid final document.
     original = t.observe_document_recovery
 
@@ -216,8 +223,13 @@ async def test_site_initiated_document_navigation(config_root: Path, monkeypatch
                 assert Marketplace.WB in DENIED
         page.goto.assert_awaited_once()
         page.reload.assert_not_called()
-        browser.close.assert_awaited_once()
+        if server_browser:
+            context.close.assert_awaited_once()
+            browser.close.assert_not_awaited()
+        else:
+            browser.close.assert_awaited_once()
     finally:
+        SERVER_BROWSER.reset(token)
         DENIED.pop(Marketplace.WB, None)
         COOLDOWN.pop(Marketplace.WB, None)
         await t.close()

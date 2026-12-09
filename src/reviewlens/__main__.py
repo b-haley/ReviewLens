@@ -1,4 +1,4 @@
-from reviewlens.cli.app import app
+from reviewlens.presentation.cli.app import app
 
 if __name__ == "__main__":
     app()

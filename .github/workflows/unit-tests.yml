@@ -34,3 +34,15 @@ jobs:
         run: |
           .\.venv-ml\Scripts\python.exe -m pytest ml/tests -q
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+  architecture-headless:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked --python 3.12 --group dev
+      - name: Verify no Qt is installed and run architecture regression checks
+        run: |
+          uv run --no-sync python -c "from importlib.util import find_spec; assert find_spec('PySide6') is None"
+          uv run --no-sync python -m pytest tests/unit/test_architecture_v2.py tests/unit/test_desktop_service.py tests/unit/test_statistical_analysis.py tests/unit/test_task_queue.py tests/unit/test_reporting.py -q

@@ -8,7 +8,13 @@ from reviewlens.domain.enums import Marketplace
 from reviewlens.marketplaces.live import dom_pool
 from reviewlens.marketplaces.live.completion import collection_complete
 from reviewlens.marketplaces.live.contracts import AccessDenied
-from reviewlens.marketplaces.live.transport import DENIED, LiveConfig, allowed_url
+from reviewlens.marketplaces.live.transport import (
+    DENIED,
+    SERVER_BROWSER,
+    SERVER_BROWSER_CONTEXT,
+    LiveConfig,
+    allowed_url,
+)
 
 
 @pytest.mark.parametrize(("count", "limit", "all_reviews", "exhausted", "reason", "expected"), [
@@ -52,8 +58,9 @@ def test_product_only_picker(monkeypatch):
     picker.close()
 
 
+@pytest.mark.parametrize("browser_mode", ["desktop", "headless", "visible"])
 @pytest.mark.parametrize("mode", ["recovered", "denied", "direct"])
-async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypatch, mode):
+async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypatch, mode, browser_mode):
     from playwright import async_api
 
     sku = 450923645
@@ -62,6 +69,7 @@ async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypa
     reviews_url = f"https://www.wildberries.ru/catalog/{sku}/feedbacks"
     snapshot = {"count": 1, "scope": "test", "stop_reason": "requested_limit"}
     page = Mock()
+    page.close = AsyncMock()
     page.is_closed.return_value = False
     page.title = AsyncMock(return_value="Wildberries")
     page.locator.return_value.count = AsyncMock(return_value=0)
@@ -88,7 +96,7 @@ async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypa
         return document(url, 200)
 
     page.goto = AsyncMock(side_effect=goto)
-    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock())
+    context = Mock(new_page=AsyncMock(return_value=page), route=AsyncMock(), close=AsyncMock())
     browser = Mock(new_context=AsyncMock(return_value=context), close=AsyncMock())
     launch = AsyncMock(return_value=browser)
     manager = AsyncMock()
@@ -103,8 +111,13 @@ async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypa
     monkeypatch.setattr(dom_pool, "collect_rendered", collect)
     monkeypatch.setattr(dom_pool, "save_snapshot", lambda root, snapshot: root / "test.json")
     cfg = LiveConfig.load(config_root)
+    server_browser = browser_mode != "desktop"
+    if server_browser:
+        cfg = cfg.for_server_browser()
     value = f"{reviews_url}?imtId=43" if mode == "direct" else str(sku)
     args = (config_root, cfg, Marketplace.WB, sku, value, 1, lambda _: None)
+    token = SERVER_BROWSER.set(browser if server_browser else None)
+    context_token = SERVER_BROWSER_CONTEXT.set(context if browser_mode == "visible" else None)
     try:
         if mode == "denied":
             with pytest.raises(AccessDenied, match="403"):
@@ -113,9 +126,23 @@ async def test_reviews_use_one_browser_and_wait_for_render(config_root, monkeypa
         else:
             assert await dom_pool.collect_pool(*args) == snapshot
             assert urls == ([reviews_url] if mode == "direct" else [product_url, reviews_url])
-        launch.assert_awaited_once()
         context.new_page.assert_awaited_once()
-        browser.close.assert_awaited_once()
+        page.reload.assert_not_called()
+        if browser_mode == "visible":
+            launch.assert_not_awaited()
+            browser.new_context.assert_not_awaited()
+            page.close.assert_awaited_once()
+            context.close.assert_not_awaited()
+            browser.close.assert_not_awaited()
+        elif server_browser:
+            launch.assert_not_awaited()
+            context.close.assert_awaited_once()
+            browser.close.assert_not_awaited()
+        else:
+            launch.assert_awaited_once()
+            browser.close.assert_awaited_once()
     finally:
+        SERVER_BROWSER_CONTEXT.reset(context_token)
+        SERVER_BROWSER.reset(token)
         DENIED.pop(Marketplace.WB, None)
     assert not allowed_url("https://card.wb.ru/cards/v4/detail", Marketplace.WB)

@@ -7,7 +7,13 @@ import pytest
 from PySide6.QtGui import QPalette
 from PySide6.QtWidgets import QApplication, QLabel
 
-from reviewlens.ui.visuals import StatisticsPanel, StatusLabel, apply_theme, clean_text
+from reviewlens.ui.visuals import (
+    StartupSpinner,
+    StatisticsPanel,
+    StatusLabel,
+    apply_theme,
+    clean_text,
+)
 
 
 @pytest.fixture(scope='module')
@@ -72,3 +78,19 @@ def test_dashboard_preserves_statistics(qt_app):
     assert any('совпадающим текстом' in text for text in texts)
     panel.clear_card()
     panel.close()
+
+
+def test_statistics_spinner_is_active_only_while_loading(qt_app):
+    panel = StatisticsPanel({})
+    panel.show()
+    try:
+        panel.show_loading()
+        qt_app.processEvents()
+        spinner = panel.widget().findChild(StartupSpinner)
+        assert spinner.isVisible() and spinner.timer.isActive()
+        panel.show_loading()
+        assert panel.widget().findChild(StartupSpinner) is spinner
+        panel.show_message('Ошибка анализа')
+        assert panel.widget().findChild(StartupSpinner) is None
+    finally:
+        panel.close()

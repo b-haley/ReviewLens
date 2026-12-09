@@ -7,11 +7,11 @@ from sqlalchemy import select, text
 from reviewlens.cache.checkpoints import Checkpoint
 from reviewlens.cache.keys import build_coverage_key
 from reviewlens.cache.policy import CacheDecision, CachePolicy, Coverage
-from reviewlens.collectors.wb import WbCollection
+from reviewlens.collection.marketplaces.wb.fixture_collector import WbCollection
+from reviewlens.collection.marketplaces.wb.normalization import normalize_review
 from reviewlens.config.loader import load_settings
 from reviewlens.domain.enums import CacheMode
 from reviewlens.domain.value_objects import utc_now
-from reviewlens.normalization.wb_reviews import normalize_review
 from reviewlens.storage.database import create_database_engine
 from reviewlens.storage.locks import lock_scope
 from reviewlens.storage.models.schema import reviews

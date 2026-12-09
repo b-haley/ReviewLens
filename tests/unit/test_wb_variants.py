@@ -24,8 +24,9 @@ async def test_variant_options_require_a_wb_image_and_sku():
         {"title": "Синий", "alt": "", "image": "https://basket-01.wbbasket.ru/vol1/part2/42/images/c246x328/1.webp"},
         {"title": "Дубликат", "alt": "", "image": "https://basket-02.wbbasket.ru/vol1/part2/42/images/c246x328/1.webp"},
         {"title": "Красный", "alt": "", "image": "https://foreign.test/44/images/c246x328/1.webp"},
+        {"title": "", "alt": "Product image", "image": "https://basket-01.wbbasket.ru/vol1/part2/45/images/c246x328/1.webp"},
     ])
-    assert [(item.sku, item.title) for item in await variants_on_page(page)] == [(42, "Синий")]
+    assert [(item.sku, item.title) for item in await variants_on_page(page)] == [(42, "Синий"), (45, "Нет описания")]
 
 
 def test_aggregate_wb_swatch_is_not_an_individual_variant():
@@ -154,7 +155,8 @@ def test_variant_grid_limits_each_row_and_separates_photo_and_caption(monkeypatc
     monkeypatch.setattr(picker, "_thumbnail", lambda *args: None)
     picker.resize(1500, 400)
     picker.show()
-    picker.set_variants([ReviewVariant(sku, "Молочный с контрастным принтом", "") for sku in range(10, 20)])
+    long_title = "Молочный с контрастным принтом " + "СверхдлинныйАртикулБезПробелов" * 3
+    picker.set_variants([ReviewVariant(sku, long_title, "") for sku in range(10, 20)])
     app.processEvents()
     try:
         assert picker.grid.itemAtPosition(0, 7) is not None
@@ -164,5 +166,35 @@ def test_variant_grid_limits_each_row_and_separates_photo_and_caption(monkeypatc
         assert card.height() > card.width()
         assert card.photo.geometry().bottom() < card.caption.geometry().top()
         assert card.caption.wordWrap()
+        assert card.caption.document.size().height() <= card.caption.height()
+        assert card.caption.geometry().bottom() < card.height()
+        assert card.caption.geometry().right() < card.width()
+    finally:
+        picker.close()
+
+
+def test_single_variant_shows_product_photo_on_all_and_note_on_right(monkeypatch):
+    from PySide6.QtWidgets import QApplication
+
+    from reviewlens.ui.variant_picker import VariantPicker
+
+    monkeypatch.setenv("QT_QPA_PLATFORM", "offscreen")
+    app = QApplication.instance() or QApplication([])
+    picker = VariantPicker()
+    thumbnail = Mock()
+    monkeypatch.setattr(picker, "_thumbnail", thumbnail)
+    picker.resize(420, 200)
+    picker.show()
+    try:
+        image = 'https://basket-01.wbbasket.ru/main.webp'
+        picker.set_variants([ReviewVariant(42, "Синий", "other")], image)
+        app.processEvents()
+        all_card = picker.grid.itemAtPosition(0, 0).widget()
+        note = picker.grid.itemAtPosition(0, 1).widget()
+        thumbnail.assert_called_once_with(image, all_card, picker.generation)
+        assert all_card.text() == 'Все' and picker.selected_sku() is None
+        assert len(picker.buttons.buttons()) == 1
+        assert note.isVisible() and note.x() > all_card.geometry().right()
+        assert note.text() == 'В карточке товара доступен только 1 вариант'
     finally:
         picker.close()

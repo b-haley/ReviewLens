@@ -102,7 +102,7 @@ class AbsaRuntime:
     def _serve(self):
         try:
             asyncio.run(self._run())
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001 -- thread boundary: propagate startup failures to the waiting caller
             if not self._loop_ready.done():
                 self._loop_ready.set_exception(exc)
 
@@ -154,6 +154,11 @@ class AbsaRuntime:
                 await self._discard()
                 raise
 
+    @property
+    def is_ready(self):
+        process = self._process
+        return process is not None and process.returncode is None
+
     def close(self):
         try:
             loop = self._loop_ready.result()
@@ -200,7 +205,8 @@ class AbsaService:
         return predictions
 
     def worker_paths(self):
-        return self.root / ".venv-ml/Scripts/python.exe", self.root / "data/models" / self.version
+        executable = ".venv-ml/Scripts/python.exe" if os.name == "nt" else ".venv-ml/bin/python"
+        return self.root / executable, self.root / "data/models" / self.version
 
     async def _predict_pending(self, executable, bundle, pending, progress):
         progress("Загрузка модели анализа отзывов…")

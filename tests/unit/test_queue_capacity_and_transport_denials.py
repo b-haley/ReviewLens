@@ -11,10 +11,21 @@ from reviewlens.marketplaces.live.transport import (
     COOLDOWN,
     DENIED,
     AccessRestriction,
+    LiveConfig,
     Transport,
 )
 from reviewlens.orchestration.scheduler import TaskQueue
 from reviewlens.ui.service import AnalysisRequest
+
+
+@pytest.fixture
+async def transport(config_root):
+    transport = Transport(LiveConfig.load(config_root).for_server_browser(), Marketplace.WB, Mock())
+    transport.wait = AsyncMock()
+    try:
+        yield transport
+    finally:
+        await transport.close()
 
 
 def test_failed_task_releases_queue_capacity(config_root):
@@ -46,14 +57,9 @@ def test_pending_queue_still_bounded(config_root):
 
 
 @pytest.mark.asyncio
-async def test_server_denial_is_not_cleared_by_new_task(monkeypatch):
+async def test_server_denial_is_not_cleared_by_new_task(monkeypatch, transport):
     restriction = AccessRestriction("HTTP 403")
     monkeypatch.setitem(DENIED, Marketplace.WB, restriction)
-    transport = Transport.__new__(Transport)
-    transport.market = Marketplace.WB
-    transport._denial_reason = None
-    transport.trace = Mock()
-    transport.wait = AsyncMock()
     with pytest.raises(AccessDenied):
         await transport.gate()
     transport.wait.assert_not_awaited()
@@ -61,16 +67,11 @@ async def test_server_denial_is_not_cleared_by_new_task(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_is_not_cleared(monkeypatch):
+async def test_rate_limit_is_not_cleared(monkeypatch, transport):
     import time
 
     monkeypatch.setitem(DENIED, Marketplace.WB, AccessRestriction("HTTP 498", time.monotonic() + 30))
     monkeypatch.setitem(COOLDOWN, Marketplace.WB, time.monotonic() + 60)
-    transport = Transport.__new__(Transport)
-    transport.market = Marketplace.WB
-    transport._denial_reason = None
-    transport.trace = Mock()
-    transport.wait = AsyncMock()
     with pytest.raises(RateLimited):
         await transport.gate()
     transport.wait.assert_not_awaited()
